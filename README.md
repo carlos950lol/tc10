@@ -48,7 +48,7 @@ La ubicacion de cada alumno se registra como nivel, grado y seccion: primaria ti
 
 Un curso puede ser impartido por varios docentes en ofertas distintas, pero cada docente queda asociado a un solo curso. Cada oferta (curso, nivel, grado, seccion y periodo) admite un docente. El SQL general conserva intactas las cuatro cuentas demo originales, agrega 120 alumnos, 10 docentes, 2 jefes academicos y 4 registradores, y matricula a 110 de los alumnos nuevos en los cuatro cursos para el periodo `2026-II`. Los otros 10 alumnos nuevos quedan sin matricula.
 
-Las cuentas nuevas usan la contraseña temporal `Temporal#2026!` y deben cambiarla al iniciar sesion. Los correos se forman con la primera letra del nombre y el apellido, seguidos del dominio correspondiente: `@academiadecam.edu.pe` para alumnos y `@acadecam.edu.pe` para personal.
+Las cuentas nuevas usan la contraseña temporal `Temporal#2026!` y deben cambiarla al iniciar sesion. Los correos se forman con la primera letra del nombre y el apellido, seguidos del dominio correspondiente: `@academiadecam.edu.pe` para alumnos y `@acadecam.edu.pe` para personal. El alumno demo generado numero 72 lleva el sufijo `72` en su correo para evitar duplicarlo con una cuenta demo existente.
 
 ## Pruebas de carga con JMeter
 

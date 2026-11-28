@@ -348,7 +348,12 @@ WHILE @nuevo_alumno <= 120 DO
         @grado_alumno,
         @seccion_alumno,
         CONCAT('80', LPAD(@nuevo_alumno, 6, '0')),
-        CONCAT(LOWER(LEFT(@nombre_alumno, 1)), LOWER(@apellido_alumno), '@academiadecam.edu.pe'),
+        CONCAT(
+            LOWER(LEFT(@nombre_alumno, 1)),
+            LOWER(@apellido_alumno),
+            IF(@nuevo_alumno = 72, '72', ''),
+            '@academiadecam.edu.pe'
+        ),
         CONCAT('900', LPAD(@nuevo_alumno, 6, '0')),
         DATE_SUB('2026-10-01', INTERVAL @edad_alumno YEAR),
         IF(MOD(@nuevo_alumno, 2) = 0, 'Femenino', 'Masculino'),
@@ -516,7 +521,12 @@ WHILE @nuevo_alumno <= 120 DO
     );
     INSERT INTO usuario (correo, contrasena, nombre, rol, idAlumno, estado, debeCambiarContrasena)
     VALUES (
-        CONCAT(LOWER(LEFT(@nombre_alumno, 1)), LOWER(@apellido_alumno), '@academiadecam.edu.pe'),
+        CONCAT(
+            LOWER(LEFT(@nombre_alumno, 1)),
+            LOWER(@apellido_alumno),
+            IF(@nuevo_alumno = 72, '72', ''),
+            '@academiadecam.edu.pe'
+        ),
         @clave_inicial,
         CONCAT(@nombre_alumno, ' ', @apellido_alumno),
         'student',
