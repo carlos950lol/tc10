@@ -1,4 +1,5 @@
 <div class="page" id="page-matricula">
+  <div id="matricula-admin-view">
   <div class="topbar">
     <div>
       <h1 class="page-title">
@@ -174,9 +175,9 @@
                 </div>
               </div>
               <div class="form-group" style="margin:0">
-                <label class="form-label" for="ci-mat-cursos">Cursos de matrícula *</label>
-                <select class="form-input" id="ci-mat-cursos" multiple size="5" disabled></select>
-                <small class="page-sub" id="ci-mat-cursos-hint">Selecciona grado, sección y periodo para ver los cursos con docente asignado.</small>
+                <span class="form-label">Cursos y docentes *</span>
+                <div id="ci-mat-cursos" style="display:grid;gap:4px" aria-live="polite"></div>
+                <small class="page-sub" id="ci-mat-cursos-hint">Selecciona grado, sección y periodo para ver los cursos y sus docentes disponibles.</small>
               </div>
 
               <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Datos del apoderado</div>
@@ -276,6 +277,7 @@
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">N°</th>
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Alumno</th>
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Curso</th>
+                <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Docente elegido</th>
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Grado/Sección</th>
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Periodo</th>
                 <th style="text-align:left;padding:10px 16px;font-weight:600;color:var(--navy);white-space:nowrap">Fecha</th>
@@ -285,7 +287,7 @@
             </thead>
             <tbody id="matricula-tbody">
               <tr>
-                <td colspan="8" style="text-align:center;padding:30px;color:var(--muted)">
+                <td colspan="9" style="text-align:center;padding:30px;color:var(--muted)">
                   <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="display:block;margin:0 auto 8px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                   Sin matrículas. Usa el formulario para agregar.
                 </td>
@@ -309,6 +311,37 @@
         </div>
       </div>
 
+    </div>
+  </div>
+  </div>
+  <div id="matricula-student-view" style="display:none">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title">Matrícula de cursos</h1>
+        <div class="page-sub">Elige un docente por curso disponible para tu sección.</div>
+      </div>
+      <button class="btn" type="button" onclick="showPage('dashboard')">Volver al inicio</button>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h2>Autoservicio de matrícula</h2>
+        <span class="page-sub" id="student-mat-location"></span>
+      </div>
+      <div class="card-pad" style="display:grid;gap:14px">
+        <div class="form-group" style="margin:0;max-width:320px">
+          <label class="form-label" for="student-mat-period">Periodo académico activo</label>
+          <select class="form-input" id="student-mat-period" onchange="loadStudentEnrollmentOptions()"></select>
+        </div>
+        <div id="student-mat-current" class="page-sub" aria-live="polite"></div>
+        <div class="form-group" style="margin:0">
+          <span class="form-label">Cursos y docentes disponibles</span>
+          <div id="student-mat-courses" style="display:grid;gap:4px" aria-live="polite"></div>
+        </div>
+        <p id="student-mat-message" role="status" hidden style="margin:0"></p>
+        <div>
+          <button class="btn btn-primary" type="button" onclick="submitStudentMatricula()">Confirmar matrícula</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>

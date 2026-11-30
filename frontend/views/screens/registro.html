@@ -69,7 +69,7 @@
               <label class="form-label" for="ci-reg-tipo">Tipo de registro</label>
               <select class="form-input" id="ci-reg-tipo" onchange="toggleRegistroAlumnoFields();mostrarErrorRegistro('')">
                 <option value="alumno">Alumno</option>
-                <option value="docente">Docente</option>
+                <option value="docente">Profesor</option>
                 <option value="registrador">Registrador</option>
               </select>
             </div>
@@ -78,11 +78,11 @@
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <div class="form-group" style="margin:0">
                 <label class="form-label" for="ci-reg-nombres">Nombres *</label>
-                <input type="text" class="form-input" id="ci-reg-nombres" placeholder="Nombres" oninput="mostrarErrorRegistro('')">
+                <input type="text" class="form-input" id="ci-reg-nombres" placeholder="Nombres" oninput="updateStudentEmailPreview();mostrarErrorRegistro('')">
               </div>
               <div class="form-group" style="margin:0">
                 <label class="form-label" for="ci-reg-apellidos">Apellidos *</label>
-                <input type="text" class="form-input" id="ci-reg-apellidos" placeholder="Apellidos" oninput="mostrarErrorRegistro('')">
+                <input type="text" class="form-input" id="ci-reg-apellidos" placeholder="Apellidos" oninput="updateStudentEmailPreview();mostrarErrorRegistro('')">
               </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -134,12 +134,17 @@
               <label class="form-label" for="ci-reg-direccion">Dirección</label>
               <input type="text" class="form-input" id="ci-reg-direccion" placeholder="Av./Jr./Calle, N°, distrito">
             </div>
+            <div class="form-group" style="margin:0" id="ci-reg-procedencia-wrap">
+              <label class="form-label" for="ci-reg-procedencia">Procedencia</label>
+              <input type="text" class="form-input" id="ci-reg-procedencia" placeholder="Institución o lugar de procedencia">
+            </div>
 
             <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Contacto</div>
             <div class="form-group" style="margin:0" id="ci-reg-email-wrap">
               <label class="form-label" for="ci-reg-email">Correo institucional</label>
-              <input type="email" class="form-input" id="ci-reg-email" placeholder="nombre@acadecam.edu.pe">
+              <input type="email" class="form-input" id="ci-reg-email" placeholder="Se genera automáticamente" readonly>
             </div>
+            <small id="ci-reg-alumno-email-note" class="page-sub">El correo se genera automáticamente con el nombre completo y el dominio @academiadecam.edu.pe.</small>
             <small id="ci-reg-personal-email-note" class="page-sub" style="display:none">El correo del personal se generará con su nombre completo y el dominio @acadecam.edu.pe. Si ya está registrado, no se permitirá el alta.</small>
             <div class="form-group" style="margin:0">
               <label class="form-label" for="ci-reg-tel">Teléfono</label>
@@ -147,36 +152,20 @@
             </div>
 
             <div id="ci-reg-docente-wrap" style="display:none;flex-direction:column;gap:10px">
-              <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Curso del docente</div>
+              <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Nivel y curso del docente</div>
+              <div class="form-group" style="margin:0">
+                <label class="form-label" for="ci-reg-nivel-docente">Nivel académico *</label>
+                <select id="ci-reg-nivel-docente" class="form-input">
+                  <option value="">Selecciona el nivel</option>
+                  <option value="primaria">Primaria</option>
+                  <option value="secundaria">Secundaria</option>
+                </select>
+                <small class="page-sub">El profesor solo se ofrecerá a alumnos de este nivel.</small>
+              </div>
               <div class="form-group" style="margin:0">
                 <label class="form-label" for="ci-reg-cursos">Curso único que dictará</label>
                 <select id="ci-reg-cursos" class="form-input"></select>
-                <small class="page-sub">Podrás asignarle otros grados y periodos para este mismo curso desde Gestión académica.</small>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
-                <div class="form-group" style="margin:0">
-                  <label class="form-label" for="ci-reg-docente-nivel">Nivel</label>
-                  <select id="ci-reg-docente-nivel" class="form-input" onchange="updateGradoOptions('ci-reg-docente-nivel','ci-reg-docente-grado')">
-                    <option value="">Seleccionar...</option>
-                    <option value="primaria">Primaria</option>
-                    <option value="secundaria">Secundaria</option>
-                  </select>
-                </div>
-                <div class="form-group" style="margin:0">
-                  <label class="form-label" for="ci-reg-docente-grado">Grado</label>
-                  <select id="ci-reg-docente-grado" class="form-input" disabled>
-                    <option value="">Selecciona nivel</option>
-                  </select>
-                </div>
-                <div class="form-group" style="margin:0">
-                  <label class="form-label" for="ci-reg-docente-seccion">Sección</label>
-                  <select id="ci-reg-docente-seccion" class="form-input">
-                    <option value="">Seleccionar...</option>
-                    <option value="A">A</option>
-                    <option value="B">B</option>
-                    <option value="C">C</option>
-                  </select>
-                </div>
+                <small class="page-sub">Cada profesor dicta un solo curso; el sistema lo habilita automáticamente en todas las secciones de su nivel.</small>
               </div>
               <div class="form-group" style="margin:0">
                 <label class="form-label" for="ci-reg-periodo">Periodo académico</label>
@@ -197,6 +186,14 @@
               <div class="form-group" style="margin:0">
                 <label class="form-label" for="ci-reg-apo-tel">Teléfono del apoderado *</label>
                 <input type="text" inputmode="numeric" pattern="[0-9]{9}" maxlength="9" class="form-input" id="ci-reg-apo-tel" placeholder="999999999" required oninput="this.value=this.value.replace(/\D/g,'')">
+              </div>
+              <div class="form-group" style="margin:0">
+                <label class="form-label" for="ci-reg-apo-email">Correo del apoderado</label>
+                <input type="email" class="form-input" id="ci-reg-apo-email" placeholder="correo@ejemplo.com">
+              </div>
+              <div class="form-group" style="margin:0">
+                <label class="form-label" for="ci-reg-apo-observaciones">Observaciones</label>
+                <input type="text" class="form-input" id="ci-reg-apo-observaciones" placeholder="Dato opcional de contacto">
               </div>
             </div>
 
@@ -269,7 +266,7 @@
     </div>
   </div>
   <div class="card jefe-only" style="margin-top:16px">
-    <div class="card-header"><h2>Gestión académica</h2><span class="page-sub">Cursos, años y asignaciones por grado</span></div>
+    <div class="card-header"><h2>Gestión académica</h2><span class="page-sub">Cursos, periodos y asignaciones automáticas por sección</span></div>
     <div class="card-pad" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">
       <section>
         <h3>Cursos</h3>
@@ -289,13 +286,9 @@
         <h3>Asignar docente</h3>
         <div class="form-group"><label class="form-label" for="assignment-teacher">Docente</label><select id="assignment-teacher" class="form-input"></select></div>
         <div class="form-group"><label class="form-label" for="assignment-course">Curso</label><select id="assignment-course" class="form-input"></select></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
-          <div class="form-group"><label class="form-label" for="assignment-level">Nivel</label><select id="assignment-level" class="form-input" onchange="updateGradoOptions('assignment-level','assignment-grade')"><option value="">Seleccionar...</option><option value="primaria">Primaria</option><option value="secundaria">Secundaria</option></select></div>
-          <div class="form-group"><label class="form-label" for="assignment-grade">Grado</label><select id="assignment-grade" class="form-input" disabled><option value="">Selecciona nivel</option></select></div>
-          <div class="form-group"><label class="form-label" for="assignment-section">Sección</label><select id="assignment-section" class="form-input"><option value="">Seleccionar...</option><option>A</option><option>B</option><option>C</option></select></div>
-        </div>
         <div class="form-group"><label class="form-label" for="assignment-period">Periodo</label><select id="assignment-period" class="form-input"></select></div>
-        <button class="btn btn-primary" type="button" onclick="createAcademicAssignment()">Guardar asignación</button>
+        <p class="page-sub">La asignación se aplicará automáticamente a todas las secciones registradas.</p>
+        <button class="btn btn-primary" type="button" onclick="createAcademicAssignment()">Asignar a todas las secciones</button>
         <div id="assignment-list" style="margin-top:10px"></div>
         <p id="academic-management-feedback" role="status" hidden></p>
       </section>

@@ -154,10 +154,15 @@ function publicUser(user) {
 function canAccessPath(session, pathname, method) {
   if (pathname === '/api/dashboard' && method === 'GET') return true;
   if (pathname === '/api/alumno' && method === 'POST') return ['jefe', 'registrador'].includes(session.role);
-  if (pathname === '/api/personal' && method === 'POST') return session.role === 'jefe';
+  if (pathname === '/api/personal' && method === 'POST') {
+    return ['jefe', 'registrador'].includes(session.role);
+  }
   if (pathname.startsWith('/api/curso') || pathname.startsWith('/api/asignacion-docente') ||
       pathname.startsWith('/api/anio-academico')) {
-    return session.role === 'jefe' || (session.role === 'teacher' && method === 'GET');
+    return session.role === 'jefe' ||
+      (session.role === 'teacher' && method === 'GET') ||
+      (session.role === 'registrador' && method === 'GET' &&
+        (pathname === '/api/curso' || pathname === '/api/anio-academico'));
   }
   if (pathname.startsWith('/api/asistencia') || pathname.startsWith('/api/calificacion')) {
     return session.role === 'teacher' || (session.role === 'student' && method === 'GET');
@@ -287,7 +292,7 @@ async function request(req, res) {
         if (result.status) {
           return json(res, result.status, {error: result.error});
         }
-        return json(res, 201, {id: result.id, mensaje: 'Alumno registrado.'});
+        return json(res, 201, {id: result.id, correo: result.correo, mensaje: 'Alumno registrado.'});
       } catch (error) {
         if (mysqlUnavailable(error)) {
           return json(res, 503, {error: 'Base de datos no disponible.'});
@@ -296,14 +301,21 @@ async function request(req, res) {
       }
     }
     if (url.pathname === '/api/personal' && req.method === 'POST') {
-      if (session.role !== 'jefe') return json(res, 403, {error: 'Solo el jefe académico puede registrar personal.'});
       const data = await body(req);
       const role = String(data.rol || '');
       const name = String(data.nombre || '').trim();
       const surname = String(data.apellido || '').trim();
+      const teacherLevel = String(data.nivel || '').trim();
       if (!['teacher', 'registrador'].includes(role)) return json(res, 400, {error: 'El rol de personal no es válido.'});
+      if (session.role !== 'jefe' &&
+          !(session.role === 'registrador' && role === 'teacher')) {
+        return json(res, 403, {error: 'Tu rol no tiene permiso para registrar este tipo de personal.'});
+      }
       if (!name || !surname) {
         return json(res, 400, {error: 'Nombres y apellidos son obligatorios.'});
+      }
+      if (role === 'teacher' && !['primaria', 'secundaria'].includes(teacherLevel)) {
+        return json(res, 400, {error: 'Selecciona Primaria o Secundaria para el docente.'});
       }
       const email = generarCorreoPersonal(name, surname);
       if (!email) return json(res, 400, {error: 'No se pudo generar un correo válido con el nombre y apellido proporcionados.'});
@@ -331,32 +343,27 @@ async function request(req, res) {
         if (role === 'teacher') {
           if (!Array.isArray(data.asignaciones) || !data.asignaciones.length) {
             await connection.rollback();
-            return json(res, 400, {error: 'Selecciona al menos un curso, grado y periodo para el docente.'});
+            return json(res, 400, {error: 'Selecciona el curso y al menos un periodo para el docente.'});
           }
           const seenAssignments = new Set();
           let teacherCourseId = null;
           for (const assignment of data.asignaciones) {
-            const nivel = String(assignment.nivel || '');
-            const grado = Number(assignment.grado);
-            const seccion = String(assignment.seccion || '');
             const period = String(assignment.periodoAcademico || '');
             const courseId = Number(assignment.nrcCurso);
-            const maxGrado = nivel === 'primaria' ? 6 : nivel === 'secundaria' ? 5 : 0;
-            if (!Number.isInteger(courseId) || !maxGrado ||
-                !Number.isInteger(grado) || grado < 1 || grado > maxGrado ||
-                !['A', 'B', 'C'].includes(seccion) || !/^\d{4}-(I|II)$/.test(period)) {
+            if (!Number.isInteger(courseId) || courseId <= 0 ||
+                !/^\d{4}-(I|II)$/.test(period)) {
               await connection.rollback();
-              return json(res, 400, {error: 'Una de las asignaciones del docente no es válida.'});
+              return json(res, 400, {error: 'Una de las asignaciones de curso y periodo no es válida.'});
             }
             if (teacherCourseId !== null && teacherCourseId !== courseId) {
               await connection.rollback();
               return json(res, 400, {error: 'Cada docente solo puede dictar un curso.'});
             }
             teacherCourseId = courseId;
-            const assignmentKey = `${courseId}:${nivel}:${grado}:${seccion}:${period}`;
+            const assignmentKey = `${courseId}:${period}`;
             if (seenAssignments.has(assignmentKey)) {
               await connection.rollback();
-              return json(res, 400, {error: 'No repitas la misma asignación de curso, sección y periodo.'});
+              return json(res, 400, {error: 'No repitas el mismo curso y periodo para el docente.'});
             }
             seenAssignments.add(assignmentKey);
             const [existingReferences] = await connection.query(
@@ -371,8 +378,8 @@ async function request(req, res) {
             }
           }
           const [teacher] = await connection.query(
-            'INSERT INTO docente (nombre, apellido, correo, telefono, nrcCurso, estado) VALUES (?, ?, ?, ?, ?, ?)',
-            [name, surname, email, data.telefono || null, teacherCourseId, 'activo']
+            'INSERT INTO docente (nombre, apellido, nivel, correo, telefono, nrcCurso, estado) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [name, surname, teacherLevel, email, data.telefono || null, teacherCourseId, 'activo']
           );
           idDocente = teacher.insertId;
         }
@@ -384,14 +391,17 @@ async function request(req, res) {
         );
         if (role === 'teacher') {
           for (const assignment of data.asignaciones) {
-            await connection.query(
-              `INSERT INTO asignacion_docente (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
-               VALUES (?, ?, ?, ?, ?, ?)`,
-              [
-                idDocente, Number(assignment.nrcCurso), assignment.nivel,
-                Number(assignment.grado), assignment.seccion, assignment.periodoAcademico
-              ]
+            const [result] = await connection.query(
+              `INSERT INTO asignacion_docente
+                 (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
+               SELECT ?, ?, grupos.nivel, grupos.grado, grupos.seccion, ?
+               FROM (
+                 SELECT nivel, grado, seccion FROM alumno GROUP BY nivel, grado, seccion
+               ) grupos
+               WHERE grupos.nivel = ?`,
+              [idDocente, Number(assignment.nrcCurso), assignment.periodoAcademico, teacherLevel]
             );
+            if (!result.affectedRows) throw new Error('No existen secciones disponibles para asignar al docente.');
           }
         }
         await connection.commit();
@@ -403,8 +413,8 @@ async function request(req, res) {
       } catch (error) {
         await connection.rollback();
         if (error.code === 'ER_DUP_ENTRY' &&
-            String(error.message).includes('uq_asignacion_oferta')) {
-          return json(res, 409, {error: 'Ya existe un docente para ese curso, grado y periodo.'});
+            String(error.message).includes('uq_asignacion_docente_oferta')) {
+          return json(res, 409, {error: 'El docente ya está asignado a ese curso, grado, sección y periodo.'});
         }
         if (error.code === 'ER_DUP_ENTRY') return json(res, 409, {error: 'El correo ya está registrado.'});
         throw error;
@@ -413,7 +423,7 @@ async function request(req, res) {
       }
     }
     if (url.pathname === '/api/curso' && req.method === 'GET') {
-      if (!['jefe', 'teacher'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar cursos.'});
+      if (!['jefe', 'teacher', 'registrador'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar cursos.'});
       const requestedLevel = url.searchParams.get('nivel');
       const requestedGrade = url.searchParams.get('grado');
       const requestedSection = url.searchParams.get('seccion');
@@ -432,12 +442,15 @@ async function request(req, res) {
           return json(res, 400, {error: 'Selecciona nivel, grado, sección y periodo académicos válidos.'});
         }
         const [rows] = await pool.query(
-          `SELECT c.nrcCurso, c.nombreCurso
+          `SELECT ad.idAsignacion, c.nrcCurso, c.nombreCurso, d.idDocente,
+                  CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
            FROM asignacion_docente ad
            INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
-           WHERE ad.nivel = ? AND ad.grado = ? AND ad.seccion = ?
+           INNER JOIN docente d ON d.idDocente = ad.idDocente
+           WHERE ad.nivel = ? AND d.nivel = ad.nivel
+             AND ad.grado = ? AND ad.seccion = ?
              AND ad.periodoAcademico = ? AND ad.estado = 'activa'
-           ORDER BY c.nombreCurso`,
+           ORDER BY c.nombreCurso, d.apellido, d.nombre`,
           [requestedLevel, numericGrade, requestedSection, requestedPeriod]
         );
         return json(res, 200, rows);
@@ -455,7 +468,7 @@ async function request(req, res) {
     if (url.pathname === '/api/docente' && req.method === 'GET') {
       if (session.role !== 'jefe') return json(res, 403, {error: 'Solo el jefe académico puede consultar docentes.'});
       const [rows] = await pool.query(
-        `SELECT d.idDocente, d.nombre, d.apellido, d.correo, d.nrcCurso,
+        `SELECT d.idDocente, d.nombre, d.apellido, d.nivel, d.correo, d.nrcCurso,
                 d.estado, c.nombreCurso
          FROM docente d
          INNER JOIN curso c ON c.nrcCurso = d.nrcCurso
@@ -502,7 +515,7 @@ async function request(req, res) {
       return json(res, 200, {mensaje: 'Curso actualizado.'});
     }
     if (url.pathname === '/api/anio-academico' && req.method === 'GET') {
-      if (!['jefe', 'teacher'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar años académicos.'});
+      if (!['jefe', 'teacher', 'registrador'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar años académicos.'});
       const [rows] = await pool.query('SELECT * FROM anio_academico ORDER BY periodoAcademico DESC');
       return json(res, 200, rows);
     }
@@ -511,16 +524,37 @@ async function request(req, res) {
       const data = await body(req);
       const periodo = String(data.periodoAcademico || '').trim();
       if (!/^\d{4}-(I|II)$/.test(periodo)) return json(res, 400, {error: 'El periodo debe tener formato AAAA-I o AAAA-II.'});
+      const connection = await pool.getConnection();
       try {
-        await pool.query(
+        await connection.beginTransaction();
+        await connection.query(
           'INSERT INTO anio_academico (periodoAcademico, estado, fechaInicio, fechaFin) VALUES (?, ?, ?, ?)',
           [periodo, 'activo', data.fechaInicio || null, data.fechaFin || null]
         );
+        const [result] = await connection.query(
+          `INSERT INTO asignacion_docente
+             (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
+           SELECT d.idDocente, d.nrcCurso, grupos.nivel, grupos.grado, grupos.seccion, ?
+           FROM docente d
+           CROSS JOIN (
+             SELECT nivel, grado, seccion FROM alumno GROUP BY nivel, grado, seccion
+           ) grupos
+           WHERE d.estado = 'activo' AND d.nivel = grupos.nivel`,
+          [periodo]
+        );
+        await connection.commit();
+        return json(res, 201, {
+          periodoAcademico: periodo,
+          cantidadAsignaciones: result.affectedRows,
+          mensaje: 'Periodo creado y ofertas generadas en el nivel de cada docente.'
+        });
       } catch (error) {
+        await connection.rollback();
         if (error.code === 'ER_DUP_ENTRY') return json(res, 409, {error: 'Ese periodo académico ya existe.'});
         throw error;
+      } finally {
+        connection.release();
       }
-      return json(res, 201, {periodoAcademico: periodo, mensaje: 'Año académico creado sin afectar el historial.'});
     }
     if (url.pathname === '/api/asignacion-docente' && req.method === 'GET') {
       if (!['jefe', 'teacher'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar asignaciones.'});
@@ -531,18 +565,13 @@ async function request(req, res) {
       const data = await body(req);
       const idDocente = Number(data.idDocente);
       const nrcCurso = Number(data.nrcCurso);
-      const nivel = String(data.nivel || '').trim();
-      const grado = Number(data.grado);
-      const seccion = String(data.seccion || '').trim();
       const periodo = String(data.periodoAcademico || '').trim();
-      const maxGrado = nivel === 'primaria' ? 6 : nivel === 'secundaria' ? 5 : 0;
       if (!Number.isInteger(idDocente) || !Number.isInteger(nrcCurso) ||
-          !maxGrado || !Number.isInteger(grado) || grado < 1 || grado > maxGrado ||
-          !['A', 'B', 'C'].includes(seccion) || !/^\d{4}-(I|II)$/.test(periodo)) {
-        return json(res, 400, {error: 'Selecciona un docente, curso, grado y periodo académico válidos.'});
+          idDocente <= 0 || nrcCurso <= 0 || !/^\d{4}-(I|II)$/.test(periodo)) {
+        return json(res, 400, {error: 'Selecciona un docente, curso y periodo académico válidos.'});
       }
       const [teachers] = await pool.query(
-        'SELECT nrcCurso FROM docente WHERE idDocente = ?',
+        'SELECT nrcCurso, nivel FROM docente WHERE idDocente = ?',
         [idDocente]
       );
       if (!teachers.length) return json(res, 404, {error: 'El docente seleccionado no existe.'});
@@ -551,14 +580,24 @@ async function request(req, res) {
       }
       try {
         const [result] = await pool.query(
-          `INSERT INTO asignacion_docente (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [idDocente, nrcCurso, nivel, grado, seccion, periodo]
+          `INSERT IGNORE INTO asignacion_docente
+             (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
+           SELECT ?, ?, grupos.nivel, grupos.grado, grupos.seccion, ?
+           FROM (
+             SELECT nivel, grado, seccion FROM alumno GROUP BY nivel, grado, seccion
+           ) grupos
+           WHERE grupos.nivel = ?`,
+          [idDocente, nrcCurso, periodo, teachers[0].nivel]
         );
-        return json(res, 201, {id: result.insertId, mensaje: 'Asignación registrada.'});
+        return json(res, 200, {
+          cantidad: result.affectedRows,
+          mensaje: result.affectedRows
+            ? 'Docente asignado a todas las secciones de su nivel.'
+            : 'El docente ya estaba asignado a todas las secciones de su nivel.'
+        });
       } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
-          return json(res, 409, {error: 'Ya existe un docente asignado a ese curso, grado y periodo.'});
+          return json(res, 409, {error: 'Este docente ya está asignado a ese curso, grado, sección y periodo.'});
         }
         if (error.code === 'ER_NO_REFERENCED_ROW_2') return json(res, 400, {error: 'El docente, curso o periodo no existe.'});
         throw error;
@@ -607,9 +646,76 @@ async function request(req, res) {
       const result = await guardarCalificaciones(pool, session, await body(req));
       return json(res, result.status || 200, result.status ? {error: result.error} : result);
     }
+    if (url.pathname === '/api/matricula/opciones' && req.method === 'GET') {
+      if (session.role !== 'student') return json(res, 403, {error: 'Solo los alumnos pueden consultar sus opciones de matrícula.'});
+      const [students] = await pool.query(
+        'SELECT idAlumno, nivel, grado, seccion FROM alumno WHERE idAlumno = ?',
+        [session.idAlumno]
+      );
+      if (!students.length) return json(res, 404, {error: 'No se encontró el perfil académico del alumno.'});
+      const student = students[0];
+      const [periods] = await pool.query(
+        `SELECT periodoAcademico FROM anio_academico
+         WHERE estado = 'activo' ORDER BY periodoAcademico DESC`
+      );
+      const requestedPeriod = url.searchParams.get('periodo');
+      const period = requestedPeriod || (periods[0] && periods[0].periodoAcademico) || '';
+      if (requestedPeriod && !periods.some(item => item.periodoAcademico === requestedPeriod)) {
+        return json(res, 400, {error: 'El periodo solicitado no está activo para matrícula.'});
+      }
+      if (!period) {
+        return json(res, 200, {
+          periodos: [],
+          periodoAcademico: '',
+          ubicacion: student,
+          cursos: [],
+          matriculas: []
+        });
+      }
+      const [courses] = await pool.query(
+        `SELECT ad.idAsignacion, ad.nrcCurso, c.nombreCurso, ad.idDocente,
+                CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
+         FROM asignacion_docente ad
+         INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
+         INNER JOIN docente d ON d.idDocente = ad.idDocente
+         WHERE ad.nivel = ? AND d.nivel = ad.nivel
+           AND ad.grado = ? AND ad.seccion = ?
+           AND ad.periodoAcademico = ? AND ad.estado = 'activa'
+           AND NOT EXISTS (
+             SELECT 1 FROM matricula m
+             WHERE m.idAlumno = ? AND m.nrcCurso = ad.nrcCurso
+               AND m.periodoAcademico = ad.periodoAcademico
+           )
+         ORDER BY c.nombreCurso, d.apellido, d.nombre`,
+        [student.nivel, student.grado, student.seccion, period, session.idAlumno]
+      );
+      const [enrollments] = await pool.query(
+        `SELECT m.nrcCurso, c.nombreCurso, CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
+         FROM matricula m
+         INNER JOIN asignacion_docente ad ON ad.idAsignacion = m.idAsignacion
+         INNER JOIN curso c ON c.nrcCurso = m.nrcCurso
+         INNER JOIN docente d ON d.idDocente = ad.idDocente
+         WHERE m.idAlumno = ? AND m.periodoAcademico = ? AND m.estado = 'activa'
+         ORDER BY c.nombreCurso`,
+        [session.idAlumno, period]
+      );
+      return json(res, 200, {
+        periodos: periods.map(item => item.periodoAcademico),
+        periodoAcademico: period,
+        ubicacion: student,
+        cursos: courses,
+        matriculas: enrollments
+      });
+    }
     if (url.pathname === '/api/matricula' && req.method === 'POST') {
-      if (session.role !== 'jefe') return json(res, 403, {error: 'Solo el jefe académico puede registrar matrículas.'});
-      const result = await registrarMatricula(pool, await body(req));
+      if (!['jefe', 'student'].includes(session.role)) {
+        return json(res, 403, {error: 'Tu rol no puede registrar matrículas.'});
+      }
+      const requestData = await body(req);
+      const options = session.role === 'student'
+        ? {selfEnrollment: true, studentId: session.idAlumno}
+        : {};
+      const result = await registrarMatricula(pool, requestData, options);
       return json(res, result.status || 201, result.status ? {error: result.error} : result);
     }
     const enrollmentMatch = /^\/api\/matricula\/(\d+)$/.exec(url.pathname);

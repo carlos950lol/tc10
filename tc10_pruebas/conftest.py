@@ -49,6 +49,12 @@ def mysql_available(base_url):
         pytest.skip("Esta prueba necesita MySQL; /api/salud indica modo local.")
 
 
+@pytest.fixture(autouse=True)
+def require_mysql_for_authenticated_tests(request):
+    if request.node.get_closest_marker("mysql_optional") is None:
+        request.getfixturevalue("mysql_available")
+
+
 @pytest.fixture
 def browser():
     browser = os.environ.get("SELENIUM_BROWSER", "chrome").lower()

@@ -23,6 +23,16 @@ test('acepta los datos completos válidos de alumno y apoderado', () => {
   assert.equal(result.value.apoderadoTelefono, alumnoValido.apoderadoTelefono);
 });
 
+test('genera el correo del alumno con el nombre completo e ignora el correo enviado', () => {
+  const result = validarAlumno({...alumnoValido, correo: 'manual@example.com'});
+  assert.equal(result.value.correo, 'ana.maria.perez.diaz@academiadecam.edu.pe');
+});
+
+test('rechaza nombres que no permiten generar un correo institucional', () => {
+  const result = validarAlumno({...alumnoValido, nombre: '!!!', apellido: '???'});
+  assert.match(result.error, /correo institucional/);
+});
+
 test('rechaza DNI y teléfonos con longitud o caracteres inválidos', () => {
   assert.match(validarAlumno({...alumnoValido, dni: '1234AB78'}).error, /DNI/);
   assert.match(validarAlumno({...alumnoValido, telefono: '987 65432'}).error, /teléfono del alumno/);

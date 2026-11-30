@@ -93,17 +93,10 @@ async function initPortal(){
   document.getElementById('dash-date').textContent=now.toLocaleDateString('es-MX',{weekday:'long',year:'numeric',month:'long',day:'numeric'}).replace(/^\w/,c=>c.toUpperCase());
   document.getElementById('att-date').value=now.toISOString().split('T')[0];
   applyRoleUI();buildSidebar();buildDashboard();buildSchedule();buildDirectorio();buildProfile();populateSelects();
+  configureRegistrationTypeOptions();
   toggleRegistroAlumnoFields();
   if(CU.role==='jefe')await loadAcademicManagementData();
-  if(CU.role==='registrador'){
-    ['ci-reg-tipo','reg-tipo'].forEach(id=>{
-      const select=document.getElementById(id);
-      if(select){
-        select.value='alumno';
-        select.disabled=true;
-      }
-    });
-  }
+  if(CU.role==='registrador')await loadRegistrationOptions();
   if(CU.role==='teacher'){
     await loadAcademicAssignments();
     if(academicAssignments.length){
@@ -155,7 +148,7 @@ function applyRoleUI(){
   document.getElementById('nav-seccion').style.display = showSecRec ? '' : 'none';
   document.getElementById('nav-reclamo').style.display = showSecRec ? '' : 'none';
   document.getElementById('nav-registro').style.display = isAdm ? '' : 'none';
-  document.getElementById('nav-matricula').style.display = isJ ? '' : 'none';
+  document.getElementById('nav-matricula').style.display = (isJ||isS) ? '' : 'none';
   // Para admin: ocultar nav items de teacher/student que no aplican
   if(isAdm){
     const hideForAdmin=['calificaciones','asistencia','tareas','alumnos','horario'];
@@ -430,7 +423,7 @@ function showPage(id){
     return;
   }
   if(id==='registro'&&!['jefe','registrador'].includes(CU.role)){id='dashboard';}
-  if(id==='matricula'&&CU.role!=='jefe'){id='dashboard';}
+  if(id==='matricula'&&!['jefe','student'].includes(CU.role)){id='dashboard';}
   // Redirigir admin a dashboard si intenta ver páginas de teacher/student
   if(CU&&(CU.role==='jefe'||CU.role==='registrador')){
     const blocked=['calificaciones','asistencia','tareas','alumnos','horario'];
@@ -450,7 +443,13 @@ function showPage(id){
   if(id==='registro')renderRegistro();
   if(id==='alumnos')filterStudents('');
   if(id==='tareas')renderTasks();
-  if(id==='matricula')renderMatriculaAlumnoOptions();
+  if(id==='matricula'){
+    const isStudent=CU.role==='student';
+    document.getElementById('matricula-admin-view').style.display=isStudent?'none':'';
+    document.getElementById('matricula-student-view').style.display=isStudent?'':'none';
+    if(isStudent)loadStudentEnrollmentOptions();
+    else renderMatriculaAlumnoOptions();
+  }
 }
 function openModal(id){document.getElementById(id).classList.add('open');}
 function closeModal(id){document.getElementById(id).classList.remove('open');}

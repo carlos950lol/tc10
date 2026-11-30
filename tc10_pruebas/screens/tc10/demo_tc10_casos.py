@@ -43,8 +43,41 @@ def _select_existing_student(driver, wait):
     select.select_by_value(option.get_attribute("value"))
 
 
-def _prepare_matricula_flow(driver, wait, *, turno="Tarde"):
-    _select_existing_student(driver, wait)
+def _create_matricula_student(driver, wait):
+    driver.find_element(By.ID, "nav-registro").click()
+    wait.until(
+        lambda browser: "active"
+        in browser.find_element(By.ID, "page-registro").get_attribute("class").split()
+    )
+    token = uuid.uuid4().hex[:8]
+    names = f"Alumno TC10-{token}"
+    dni = f"{70000000 + uuid.uuid4().int % 9999999:08d}"
+    submit_student_registration(
+        driver, names=names, surnames="Matrícula de prueba", dni=dni
+    )
+    wait.until(lambda browser: registration_count_for_dni(browser, dni) == 1)
+    open_registration_module(driver, wait)
+    return dni
+
+
+def _select_student_by_dni(driver, wait, dni):
+    student_select = wait.until(
+        EC.presence_of_element_located((By.ID, "ci-mat-alumno-registrado"))
+    )
+    wait.until(
+        lambda browser: any(
+            dni in option.text for option in Select(student_select).options
+        )
+    )
+    select = Select(student_select)
+    option = next(option for option in select.options if dni in option.text)
+    select.select_by_value(option.get_attribute("value"))
+
+
+def _prepare_matricula_flow(driver, wait, *, turno="Tarde", student_dni=None):
+    if student_dni is None:
+        student_dni = _create_matricula_student(driver, wait)
+    _select_student_by_dni(driver, wait, student_dni)
     student_select = Select(driver.find_element(By.ID, "ci-mat-alumno-registrado"))
     student_id = student_select.first_selected_option.get_attribute("value")
     student_name = driver.execute_script(
@@ -54,19 +87,69 @@ def _prepare_matricula_flow(driver, wait, *, turno="Tarde"):
     if student_id.startswith("alumno-"):
         student_id = student_id[len("alumno-"):]
 
-    Select(driver.find_element(By.ID, "ci-mat-nivel")).select_by_value("Primaria")
+    Select(driver.find_element(By.ID, "ci-mat-nivel")).select_by_value("primaria")
     wait.until(
         lambda browser: not browser.find_element(By.ID, "ci-mat-grado").get_attribute("disabled")
     )
     Select(driver.find_element(By.ID, "ci-mat-grado")).select_by_value("1")
     Select(driver.find_element(By.ID, "ci-mat-seccion")).select_by_value("B")
+    period_select = driver.find_element(By.ID, "ci-mat-periodo")
+    wait.until(
+        lambda browser: any(
+            option.get_attribute("value") == "2026-II"
+            for option in Select(period_select).options
+        )
+    )
+    Select(period_select).select_by_value("2026-II")
+    course_select = wait.until(
+        lambda browser: next(
+            (
+                select
+                for select in browser.find_elements(
+                    By.CSS_SELECTOR, "#ci-mat-cursos select[data-course-id]"
+                )
+                if len(Select(select).options) >= 3
+            ),
+            False,
+        )
+    )
+    courses = Select(course_select)
+    courses.select_by_index(2)
+    assignment_id = courses.first_selected_option.get_attribute("value")
+    teacher_name = courses.first_selected_option.text.strip()
+    course_id = course_select.get_attribute("data-course-id")
+    course_name = course_select.get_attribute("data-course-name")
     Select(driver.find_element(By.ID, "ci-mat-turno")).select_by_value(turno)
     driver.find_element(
         By.CSS_SELECTOR, "#matricula-step-1 button[onclick='showMatriculaStep(2)']"
     ).click()
     wait.until(EC.visibility_of_element_located((By.ID, "matricula-resumen-content")))
     summary = driver.find_element(By.ID, "matricula-resumen-content").text
-    return student_id, student_name, summary
+    return (
+        student_id,
+        student_name,
+        summary,
+        student_dni,
+        course_id,
+        course_name,
+        assignment_id,
+        teacher_name,
+    )
+
+
+def _authenticated_api_json(driver, path):
+    return driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        fetch(arguments[0])
+          .then(async response => done({
+            status: response.status,
+            body: await response.json()
+          }))
+          .catch(error => done({error: String(error)}));
+        """,
+        path,
+    )
 
 
 def _unauthenticated_api_status(driver, path):
@@ -198,13 +281,18 @@ def test_tc008_estudiante_no_consulta_matriculas(driver, base_url):
     assert "matriculas" not in response.get("body", "").lower()
 
 
-@pytest.mark.local
-def test_tc009_turno_de_matricula_aparece_en_resumen(driver, base_url):
+@pytest.mark.mysql
+def test_tc009_curso_y_turno_de_matricula_aparecen_en_resumen(
+    driver, base_url, mysql_available
+):
     wait = login_as(driver, base_url, USERS[2])
     open_registration_module(driver, wait)
-    _, _, summary = _prepare_matricula_flow(driver, wait, turno="Tarde")
+    _, _, summary, _, _, course_name, _, _ = _prepare_matricula_flow(
+        driver, wait, turno="Tarde"
+    )
     assert "Turno" in summary
     assert "Tarde" in summary
+    assert course_name in summary
 
 
 @pytest.mark.mysql
@@ -215,7 +303,8 @@ def test_tc010_rechaza_matricula_sin_datos_academicos(
     open_registration_module(driver, wait)
     _select_existing_student(driver, wait)
     driver.find_element(
-        By.CSS_SELECTOR, "#page-matricula .topbar button"
+        By.CSS_SELECTOR,
+        "#matricula-step-1 button[onclick='showMatriculaStep(2)']",
     ).click()
 
     message = wait.until(
@@ -224,8 +313,8 @@ def test_tc010_rechaza_matricula_sin_datos_academicos(
     assert_red_warning(driver, "ci-mat-error")
 
     assert "nivel" in message.lower()
-    assert "grado" in message.lower()
-    assert "sección" in message.lower()
+    assert "periodo" in message.lower()
+    assert "curso" in message.lower()
 
 
 @pytest.mark.mysql
@@ -234,30 +323,40 @@ def test_tc011_doble_confirmacion_no_crea_dos_matriculas(
 ):
     wait = login_as(driver, base_url, USERS[2])
     open_registration_module(driver, wait)
-    _select_existing_student(driver, wait)
-    Select(driver.find_element(By.ID, "ci-mat-nivel")).select_by_value("Primaria")
-    wait.until(
-        lambda browser: not browser.find_element(By.ID, "ci-mat-grado").get_attribute("disabled")
+    student_id, _, _, student_dni, _, _, _, _ = _prepare_matricula_flow(driver, wait)
+    initial_count = driver.execute_script(
+        "return allMatriculas.filter(m => String(m.alumnoId) === arguments[0]).length;",
+        student_id,
     )
-    Select(driver.find_element(By.ID, "ci-mat-grado")).select_by_value("1")
-    Select(driver.find_element(By.ID, "ci-mat-seccion")).select_by_value("A")
-    initial_count = driver.execute_script("return allMatriculas.length;")
-    confirm = driver.find_element(By.CSS_SELECTOR, "#page-matricula .topbar button")
+    confirm = driver.find_element(
+        By.CSS_SELECTOR,
+        "#matricula-step-2 button[onclick='submitMatriculaForm()']",
+    )
     confirm.click()
     wait.until(
-        lambda browser: browser.execute_script("return allMatriculas.length;")
+        lambda browser: browser.execute_script(
+            "return allMatriculas.filter(m => String(m.alumnoId) === arguments[0]).length;",
+            student_id,
+        )
         == initial_count + 1
     )
-    confirm.click()
 
+    _prepare_matricula_flow(driver, wait, student_dni=student_dni)
+    driver.find_element(
+        By.CSS_SELECTOR,
+        "#matricula-step-2 button[onclick='submitMatriculaForm()']",
+    ).click()
     message = wait.until(
         lambda browser: browser.find_element(By.ID, "ci-mat-error").text.strip()
     )
     assert_red_warning(driver, "ci-mat-error")
-    final_count = driver.execute_script("return allMatriculas.length;")
+    final_count = driver.execute_script(
+        "return allMatriculas.filter(m => String(m.alumnoId) === arguments[0]).length;",
+        student_id,
+    )
 
     assert final_count == initial_count + 1
-    assert "alumno" in message.lower()
+    assert "ya tiene matrícula" in message.lower()
 
 
 @pytest.mark.local
@@ -314,42 +413,46 @@ def test_tc014_filtro_sin_matriculas_muestra_estado_vacio(driver, base_url):
     assert "No hay matrículas que coincidan." in row.text
 
 
-@pytest.mark.local
-def test_tc015_consulta_coincide_con_matricula_creada(driver, base_url):
+@pytest.mark.mysql
+def test_tc015_consulta_coincide_con_matricula_creada(
+    driver, base_url, mysql_available
+):
     wait = login_as(driver, base_url, USERS[2])
     open_registration_module(driver, wait)
-    student_id, student_name, summary = _prepare_matricula_flow(driver, wait)
-    assert student_name in summary
-    initial_count = driver.execute_script(
-        "return allMatriculas.filter(m => String(m.alumnoId).replace(/^alumno-/i, '') === arguments[0]).length;",
-        student_id,
+    student_id, student_name, summary, _, course_id, _, assignment_id, teacher_name = _prepare_matricula_flow(
+        driver, wait
     )
+    assert student_name in summary
     driver.find_element(
         By.CSS_SELECTOR, "#matricula-step-2 button[onclick='submitMatriculaForm()']"
     ).click()
-    wait.until(
-        lambda browser: browser.execute_script(
-            "return allMatriculas.filter(m => String(m.alumnoId).replace(/^alumno-/i, '') === arguments[0]).length;",
-            student_id,
-        )
-        == initial_count + 1
+    wait.until(lambda browser: student_name in browser.find_element(By.ID, "matricula-tbody").text)
+
+    matriculas_response = _authenticated_api_json(driver, "/api/matricula?limite=500")
+    assert matriculas_response["status"] == 200
+    assert any(
+        str(row["idAlumno"]) == student_id
+        and str(row["nrcCurso"]) == course_id
+        and str(row["idAsignacion"]) == assignment_id
+        for row in matriculas_response["body"]
     )
+    assert teacher_name in driver.find_element(By.ID, "matricula-tbody").text
 
     message = _query_student_matriculas(driver, wait, student_id)
     results = driver.find_element(By.ID, "matricula-consulta-resultados").text
     assert "se encontraron" in message.lower()
     assert student_name in results
-    assert "P1°B" in results
+    assert "Primaria 1° B" in results
 
 
-@pytest.mark.local
+@pytest.mark.mysql
 def test_tc016_registro_conserva_tildes_y_enie(driver, base_url):
     open_registration_page(driver, base_url)
     names = f"José TC016-{uuid.uuid4().hex[:8]}"
     full_name = f"{names} Peña Núñez"
     dni = f"{70000000 + uuid.uuid4().int % 9999999:08d}"
     submit_student_registration(
-        driver, names=names, surnames="Peña Núñez", dni=dni, local_only=True
+        driver, names=names, surnames="Peña Núñez", dni=dni
     )
 
     WebDriverWait(driver, 10).until(
@@ -359,7 +462,7 @@ def test_tc016_registro_conserva_tildes_y_enie(driver, base_url):
     assert full_name in driver.find_element(By.ID, "registro-list").text
 
 
-@pytest.mark.local
+@pytest.mark.mysql_optional
 def test_tc017_consulta_api_requiere_sesion(driver, base_url):
     open_login(driver, base_url)
     response = _unauthenticated_api_status(driver, "/api/dashboard")
@@ -369,23 +472,35 @@ def test_tc017_consulta_api_requiere_sesion(driver, base_url):
     assert "active" not in driver.find_element(By.ID, "portal-screen").get_attribute("class").split()
 
 
-@pytest.mark.local
-def test_tc018_flujo_completo_de_matricula(driver, base_url):
+@pytest.mark.mysql
+def test_tc018_flujo_completo_de_matricula(driver, base_url, mysql_available):
     wait = login_as(driver, base_url, USERS[2])
     open_registration_module(driver, wait)
-    _, student_name, summary = _prepare_matricula_flow(driver, wait, turno="Mañana")
+    student_id, student_name, summary, _, course_id, course_name, assignment_id, teacher_name = _prepare_matricula_flow(
+        driver, wait, turno="Mañana"
+    )
     assert student_name in summary
-    assert "Primaria" in summary
+    assert "primaria" in summary.lower()
     assert "1" in summary
     assert "B" in summary
     assert "Mañana" in summary
+    assert course_name in summary
+    assert teacher_name in summary
 
     driver.find_element(
         By.CSS_SELECTOR, "#matricula-step-2 button[onclick='submitMatriculaForm()']"
     ).click()
     wait.until(
         lambda browser: student_name in browser.find_element(By.ID, "matricula-tbody").text
-        and "P1°B" in browser.find_element(By.ID, "matricula-tbody").text
+        and "Primaria 1° B" in browser.find_element(By.ID, "matricula-tbody").text
+    )
+    matriculas_response = _authenticated_api_json(driver, "/api/matricula?limite=500")
+    assert matriculas_response["status"] == 200
+    assert any(
+        str(row["idAlumno"]) == student_id
+        and str(row["nrcCurso"]) == course_id
+        and str(row["idAsignacion"]) == assignment_id
+        for row in matriculas_response["body"]
     )
 
 
@@ -396,6 +511,62 @@ def test_tc019_registrador_puede_registrar_alumnos(driver, base_url):
     assert not driver.find_element(By.ID, "nav-matricula").is_displayed()
     driver.find_element(By.ID, "nav-registro").click()
     assert "active" in driver.find_element(By.ID, "page-registro").get_attribute("class").split()
+    registration_type = driver.find_element(By.ID, "ci-reg-tipo")
+    WebDriverWait(driver, 10).until(
+        lambda browser: [
+            option.get_attribute("value")
+            for option in Select(browser.find_element(By.ID, "ci-reg-tipo")).options
+        ] == ["alumno", "docente"]
+    )
+    assert registration_type.is_enabled()
+    Select(registration_type).select_by_value("docente")
+    assert [
+        option.get_attribute("value")
+        for option in Select(driver.find_element(By.ID, "ci-reg-nivel-docente")).options
+    ] == ["", "primaria", "secundaria"]
+
+    for path in ("/api/curso", "/api/anio-academico"):
+        assert _authenticated_api_json(driver, path)["status"] == 200
+    WebDriverWait(driver, 10).until(
+        lambda browser: len(
+            Select(browser.find_element(By.ID, "ci-reg-cursos")).options
+        ) > 1
+        and len(Select(browser.find_element(By.ID, "ci-reg-periodo")).options) > 1
+    )
+
+    personal_response = driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        fetch('/api/personal', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({rol: 'registrador'})
+        }).then(response => done({status: response.status}))
+          .catch(error => done({error: String(error)}));
+        """
+    )
+    assert personal_response["status"] == 403
+
+    teacher_response = driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        fetch('/api/personal', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            rol: 'teacher',
+            nombre: 'Docente',
+            apellido: 'Sin Nivel'
+          })
+        }).then(async response => done({
+          status: response.status,
+          body: await response.json()
+        }))
+          .catch(error => done({error: String(error)}));
+        """
+    )
+    assert teacher_response["status"] == 400
+    assert "Primaria o Secundaria" in teacher_response["body"]["error"]
 
     response = driver.execute_async_script(
         """
@@ -411,15 +582,63 @@ def test_tc019_registrador_puede_registrar_alumnos(driver, base_url):
     assert response["status"] == 400
 
 
-@pytest.mark.local
-def test_tc020_estudiante_no_accede_al_modulo_ni_a_la_api(driver, base_url):
+@pytest.mark.mysql
+def test_tc024_jefe_puede_seleccionar_alumno_profesor_o_registrador(driver, base_url):
+    open_registration_page(driver, base_url)
+
+    registration_type = driver.find_element(By.ID, "ci-reg-tipo")
+    assert [
+        option.get_attribute("value")
+        for option in Select(registration_type).options
+    ] == ["alumno", "docente", "registrador"]
+    assert registration_type.is_enabled()
+
+    personal_response = driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        fetch('/api/personal', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({rol: 'registrador'})
+        }).then(response => done({status: response.status}))
+          .catch(error => done({error: String(error)}));
+        """
+    )
+    assert personal_response["status"] == 400
+
+
+@pytest.mark.mysql
+def test_tc025_correo_de_alumno_se_previsualiza_automaticamente(driver, base_url):
+    open_registration_page(driver, base_url)
+    Select(driver.find_element(By.ID, "ci-reg-tipo")).select_by_value("alumno")
+    driver.find_element(By.ID, "ci-reg-nombres").send_keys("José María")
+    driver.find_element(By.ID, "ci-reg-apellidos").send_keys("Pérez Díaz")
+
+    email = driver.find_element(By.ID, "ci-reg-email")
+    assert email.get_attribute("readonly") is not None
+    assert email.get_attribute("value") == "jose.maria.perez.diaz@academiadecam.edu.pe"
+
+
+@pytest.mark.mysql
+def test_tc020_estudiante_accede_a_autoservicio_no_a_gestion_admin(driver, base_url):
     login_as(driver, base_url, USERS[1])
-    assert not driver.find_element(By.ID, "nav-matricula").is_displayed()
+    assert driver.find_element(By.ID, "nav-matricula").is_displayed()
     assert not driver.find_element(By.ID, "nav-registro").is_displayed()
 
     driver.execute_script("showPage('matricula')")
     matricula_page = driver.find_element(By.ID, "page-matricula")
-    assert "active" not in matricula_page.get_attribute("class").split()
+    assert "active" in matricula_page.get_attribute("class").split()
+    assert driver.find_element(By.ID, "matricula-student-view").is_displayed()
+    assert not driver.find_element(By.ID, "matricula-admin-view").is_displayed()
+
+    enrollment_options = _authenticated_api_json(
+        driver, "/api/matricula/opciones"
+    )
+    assert enrollment_options["status"] == 200
+    assert enrollment_options["body"]["periodoAcademico"] in enrollment_options["body"]["periodos"]
+    assert {"nivel", "grado", "seccion"} <= enrollment_options["body"]["ubicacion"].keys()
+    assert "cursos" in enrollment_options["body"]
+    assert "matriculas" in enrollment_options["body"]
 
     driver.execute_script("showPage('registro')")
     registro_page = driver.find_element(By.ID, "page-registro")
@@ -443,33 +662,40 @@ def test_tc020_estudiante_no_accede_al_modulo_ni_a_la_api(driver, base_url):
     assert registration_response["status"] == 403
 
 
-@pytest.mark.local
-def test_tc021_rechaza_dni_duplicado_en_registro_local(driver, base_url):
+@pytest.mark.mysql
+def test_tc021_rechaza_dni_duplicado_en_registro(driver, base_url):
     open_registration_page(driver, base_url)
+    token = uuid.uuid4().hex[:8]
+    first_name = f"Primera TC021-{token}"
     dni = f"{70000000 + uuid.uuid4().int % 9999999:08d}"
     submit_student_registration(
         driver,
-        names="Primera TC021",
+        names=first_name,
         surnames="Prueba",
         dni=dni,
-        local_only=True,
     )
     WebDriverWait(driver, 10).until(
-        EC.text_to_be_present_in_element((By.ID, "registro-list"), "Primera TC021")
+        EC.text_to_be_present_in_element((By.ID, "registro-list"), first_name)
+    )
+    WebDriverWait(driver, 10).until(
+        lambda browser: (
+            browser.find_element(By.ID, "ci-reg-nombres").get_attribute("value") == ""
+            and browser.find_element(By.ID, "ci-reg-apellidos").get_attribute("value") == ""
+        )
     )
     initial_count = registration_count_for_dni(driver, dni)
+    duplicate_name = f"Duplicada TC021-{token}"
 
     submit_student_registration(
         driver,
-        names="Duplicada TC021",
+        names=duplicate_name,
         surnames="Prueba",
         dni=dni,
-        local_only=True,
     )
 
     assert "dni ya existente" in registration_error(driver).lower()
     assert_red_warning(driver, "ci-reg-error")
-    assert "Duplicada TC021" not in driver.find_element(By.ID, "registro-list").text
+    assert duplicate_name not in driver.find_element(By.ID, "registro-list").text
     assert registration_count_for_dni(driver, dni) == initial_count == 1
 
 
@@ -491,9 +717,9 @@ def test_tc023_rechaza_registro_sin_nombres(driver, base_url):
     assert registration_count_for_dni(driver, dni) == initial_count == 0
 
 
-@pytest.mark.local
+@pytest.mark.mysql
 def test_tc022_alumno_persiste_tras_actualizar_y_volver_a_iniciar_sesion(
-    driver, base_url
+    driver, base_url, mysql_available
 ):
     wait = open_registration_page(driver, base_url)
     names = f"Persistencia TC022-{uuid.uuid4().hex[:8]}"
@@ -503,27 +729,23 @@ def test_tc022_alumno_persiste_tras_actualizar_y_volver_a_iniciar_sesion(
         names=names,
         surnames="Prueba",
         dni=dni,
-        local_only=True,
     )
     WebDriverWait(driver, 10).until(
         EC.text_to_be_present_in_element((By.ID, "registro-list"), names)
     )
-    stored = driver.execute_script(
-        "return JSON.parse(localStorage.getItem('academia_decam_data_v2') || '{}').allRegistros || [];"
-    )
-    assert any(registro.get("dni") == dni for registro in stored)
 
     driver.refresh()
-    wait = login_as(driver, base_url, USERS[2])
-    stored = driver.execute_script(
-        "return JSON.parse(localStorage.getItem('academia_decam_data_v2') || '{}').allRegistros || [];"
-    )
-    assert any(registro.get("dni") == dni for registro in stored)
+    login_as(driver, base_url, USERS[2])
     open_registration_page(driver, base_url)
-    assert names in driver.find_element(By.ID, "registro-list").text
+    WebDriverWait(driver, 10).until(
+        EC.text_to_be_present_in_element((By.ID, "registro-list"), names)
+    )
 
+    wait = WebDriverWait(driver, 10)
     driver.execute_async_script("doLogout().then(arguments[0]);")
     wait.until(EC.visibility_of_element_located((By.ID, "login-screen")))
     login_as(driver, base_url, USERS[2])
     open_registration_page(driver, base_url)
-    assert names in driver.find_element(By.ID, "registro-list").text
+    WebDriverWait(driver, 10).until(
+        EC.text_to_be_present_in_element((By.ID, "registro-list"), names)
+    )

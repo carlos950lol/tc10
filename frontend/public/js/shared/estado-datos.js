@@ -27,7 +27,7 @@ async function loadDataStore(){
       id:t.idTarea,title:t.titulo,subject:t.materia||'General',type:t.tipo||'Tarea',
       dueDate:t.fechaEntrega,status:t.estado==='atrasada'?'late':t.estado==='entregada'?'done':'pending',color:t.color
     }));
-    allMatriculas=(data.matriculas||[]).map(m=>({id:m.idMatricula,alumnoId:m.idAlumno,nro:'MAT-'+String(m.idMatricula).padStart(4,'0'),nombre:m.nombreAlumno,seccion:formatAcademicSection(m.nivel,m.grado,m.seccion),nivel:m.nivel,grado:m.grado,seccionLetra:m.seccion,curso:m.nombreCurso,nrcCurso:m.nrcCurso,anio:m.periodoAcademico,fecha:m.fecha,estado:m.estado}));
+    allMatriculas=(data.matriculas||[]).map(m=>({id:m.idMatricula,alumnoId:m.idAlumno,nro:'MAT-'+String(m.idMatricula).padStart(4,'0'),nombre:m.nombreAlumno,seccion:formatAcademicSection(m.nivel,m.grado,m.seccion),nivel:m.nivel,grado:m.grado,seccionLetra:m.seccion,curso:m.nombreCurso,docente:m.nombreDocente,idAsignacion:m.idAsignacion,nrcCurso:m.nrcCurso,anio:m.periodoAcademico,fecha:m.fecha,estado:m.estado}));
     allReclamos=(data.reclamos||[]).map(r=>({id:r.idReclamo,asunto:r.motivo,tipo:'academico',prioridad:r.prioridad||'normal',desc:r.descripcion||'',autor:r.nombreAlumno,fecha:r.fecha,estado:r.estado==='en_revision'?'revision':r.estado}));
     const registrosRemotos=[...(data.alumnos||[]).map(a=>({id:'alumno-'+a.idAlumno,nombre:`${a.nombre} ${a.apellido}`.trim(),nombres:a.nombre||'',apellido:a.apellido||'',tipo:'alumno',dni:a.dni,email:a.correo||'',tel:a.telefono||'',fechanac:a.fechaNacimientoFormulario||a.fechaNacimiento||'',sexo:({masculino:'M',femenino:'F'}[String(a.sexo||'').trim().toLowerCase()]||a.sexo||''),nivel:a.nivel||'',grado:a.grado||'',seccion:a.seccion||'',procedencia:a.procedencia||'',direccion:a.direccion||'',apoderado:a.apoderadoNombre||'',apoDni:a.apoderadoDni||'',apoTel:a.apoderadoTelefono||'',apoEmail:a.apoderadoCorreo||'',obs:a.apoderadoObservaciones||'',fecha:'Base de datos'})),...(data.docentes||[]).map(d=>({id:'docente-'+d.idDocente,nombre:`${d.nombre} ${d.apellido}`.trim(),tipo:'docente',email:d.correo||'',tel:d.telefono||'',fecha:'Base de datos'}))];
     allRegistros=registrosRemotos;
@@ -57,10 +57,10 @@ async function guardarAlumnoEnServidor(registro){
         nivel:registro.nivel,
         grado:Number(registro.grado),
         seccion:registro.seccion,
-        correo:registro.email,
         telefono:registro.tel,
         fechaNacimiento:registro.fechanac,
         sexo:registro.sexo,
+        procedencia:registro.procedencia,
         direccion:registro.direccion,
         apoderadoNombre:registro.apoderado,
         apoderadoDni:registro.apoDni,
@@ -76,7 +76,7 @@ async function guardarAlumnoEnServidor(registro){
   if(response.status===409&&/dni/i.test(result.error||''))throw new Error('DNI ya existente.');
   if(response.status===409||response.status===400)throw new Error(result.error||'No se pudo validar el registro.');
   if(!response.ok)throw new Error(result.error||`No se pudo guardar el alumno (HTTP ${response.status}).`);
-  return {almacenamiento:'mysql',id:result.id};
+  return {almacenamiento:'mysql',id:result.id,correo:result.correo};
 }
 async function guardarPersonalEnServidor(registro){
   let response;
@@ -89,6 +89,7 @@ async function guardarPersonalEnServidor(registro){
         apellido:registro.apellido,
         telefono:registro.tel,
         rol:registro.tipo==='docente'?'teacher':registro.tipo,
+        nivel:registro.nivelDocente,
         asignaciones:registro.asignaciones || []
       })
     });

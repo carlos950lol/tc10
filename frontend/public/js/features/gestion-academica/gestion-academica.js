@@ -2,6 +2,7 @@
 // FUNCIONES NUEVAS PÁGINAS
 // ========================
 let matriculaCourseRequest=0;
+let studentMatriculaRequest=0;
 
 function buildNombreCompleto(nombres, apellidos){
   return [nombres, apellidos].filter(Boolean).map(valor => String(valor).trim()).filter(Boolean).join(' ');
@@ -36,6 +37,64 @@ function mostrarAvisoFormulario(id, mensaje, tipo = 'error'){
 
 function mostrarErrorMatricula(mensaje){
   mostrarAvisoFormulario('ci-mat-error', mensaje);
+}
+
+function getSelectedMatriculaCourses(containerId='ci-mat-cursos'){
+  return Array.from(
+    document.querySelectorAll(`#${containerId} select[data-course-id]`)
+  ).filter(select=>select.value).map(select=>({
+    nrcCurso:Number(select.dataset.courseId),
+    idAsignacion:Number(select.value),
+    nombreCurso:select.dataset.courseName,
+    nombreDocente:select.selectedOptions[0]?.textContent||''
+  }));
+}
+
+function renderMatriculaCourseOfferings(offerings, emptyMessage='', containerId='ci-mat-cursos'){
+  const container=document.getElementById(containerId);
+  if(!container)return;
+  container.replaceChildren();
+  if(!offerings.length){
+    container.textContent=emptyMessage;
+    return;
+  }
+
+  const courses=new Map();
+  offerings.forEach(offering=>{
+    const courseId=Number(offering.nrcCurso);
+    if(!courses.has(courseId)){
+      courses.set(courseId,{
+        nrcCurso:courseId,
+        nombreCurso:String(offering.nombreCurso||`Curso ${courseId}`),
+        teachers:[]
+      });
+    }
+    courses.get(courseId).teachers.push(offering);
+  });
+
+  courses.forEach(course=>{
+    const row=document.createElement('div');
+    row.style.cssText='display:grid;grid-template-columns:minmax(140px,1fr) minmax(180px,1.3fr);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)';
+    const label=document.createElement('label');
+    const select=document.createElement('select');
+    select.id=`ci-mat-docente-${course.nrcCurso}`;
+    select.className='form-input';
+    select.dataset.courseId=String(course.nrcCurso);
+    select.dataset.courseName=course.nombreCurso;
+    select.setAttribute('aria-label',`Docente para ${course.nombreCurso}`);
+    label.htmlFor=select.id;
+    label.textContent=`${course.nombreCurso} (${course.nrcCurso})`;
+    select.add(new Option('No matricular en este curso',''));
+    course.teachers.forEach(teacher=>{
+      select.add(new Option(
+        teacher.nombreDocente,
+        String(teacher.idAsignacion)
+      ));
+    });
+    select.addEventListener('change',()=>mostrarErrorMatricula(''));
+    row.append(label,select);
+    container.append(row);
+  });
 }
 
 function saveMatricula(){
@@ -261,7 +320,7 @@ function showMatriculaStep(step){
     const grado = document.getElementById('ci-mat-grado')?.value;
     const seccion = document.getElementById('ci-mat-seccion')?.value;
     const period=document.getElementById('ci-mat-periodo')?.value;
-    const courses=Array.from(document.getElementById('ci-mat-cursos')?.selectedOptions||[]).filter(option=>option.value);
+    const courses=getSelectedMatriculaCourses();
     if(!alumno || !nivel || !grado || !seccion || !period || !courses.length){
       mostrarErrorMatricula('Selecciona alumno, nivel, grado, sección, periodo y al menos un curso antes de continuar.');
       return;
@@ -290,8 +349,7 @@ function showMatriculaStep(step){
     const seccion = document.getElementById('ci-mat-seccion')?.value || '—';
     const anio = document.getElementById('ci-mat-periodo')?.value || '—';
     const turno = document.getElementById('ci-mat-turno')?.value || '—';
-    const selectedCourses=Array.from(document.getElementById('ci-mat-cursos')?.selectedOptions||[])
-      .filter(option=>option.value);
+    const selectedCourses=getSelectedMatriculaCourses();
     const resumen = document.getElementById('matricula-resumen-content');
     if(resumen){
       resumen.innerHTML = `<div style="display:grid;gap:10px">
@@ -301,7 +359,7 @@ function showMatriculaStep(step){
         <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Grado</span><span style="font-size:13px;color:var(--navy)">${grado}</span></div>
         <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Sección</span><span style="font-size:13px;color:var(--navy)">${seccion}</span></div>
         <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Periodo académico</span><span style="font-size:13px;color:var(--navy)">${anio}</span></div>
-        <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Cursos</span><span style="font-size:13px;color:var(--navy)">${selectedCourses.map(option=>option.textContent).join(', ')||'—'}</span></div>
+        <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Cursos y docentes</span><span style="font-size:13px;color:var(--navy)">${selectedCourses.map(course=>`${course.nombreCurso} — ${course.nombreDocente}`).join(', ')||'—'}</span></div>
         <div style="display:flex;justify-content:space-between;padding:8px 0"><span style="font-size:12px;color:var(--muted)">Turno</span><span style="font-size:13px;color:var(--navy)">${turno}</span></div>
       </div>`;
     }
@@ -323,8 +381,7 @@ async function submitMatriculaForm(){
   const grado = document.getElementById('ci-mat-grado')?.value;
   const seccionLetra = document.getElementById('ci-mat-seccion')?.value;
   const periodoAcademico=document.getElementById('ci-mat-periodo')?.value||'';
-  const selectedCourses=Array.from(document.getElementById('ci-mat-cursos')?.selectedOptions||[])
-    .map(option=>option.value).filter(Boolean);
+  const selectedCourses=getSelectedMatriculaCourses();
   if(!nombre || !nivel || !grado || !seccionLetra || !periodoAcademico || !selectedCourses.length){
     mostrarErrorMatricula('Completa nivel, grado, sección, periodo y al menos un curso para confirmar la matrícula.');
     return;
@@ -341,7 +398,7 @@ async function submitMatriculaForm(){
       nivel,
       grado:Number(grado),
       seccion:seccionLetra,
-      cursos:selectedCourses.map(Number),
+      cursos:selectedCourses.map(({nrcCurso,idAsignacion})=>({nrcCurso,idAsignacion})),
       periodoAcademico,
       modalidad:document.getElementById('ci-mat-turno')?.value||'presencial'
     });
@@ -351,9 +408,9 @@ async function submitMatriculaForm(){
     return;
   }
   const date=new Date().toLocaleDateString('es-PE');
-  const coursesSelect=document.getElementById('ci-mat-cursos');
+  const courseChoices=new Map(selectedCourses.map(course=>[course.nrcCurso,course]));
   const enrollments=(result.matriculas||[]).map(enrollment=>{
-    const course=Array.from(coursesSelect?.options||[]).find(option=>Number(option.value)===enrollment.nrcCurso);
+    const course=courseChoices.get(Number(enrollment.nrcCurso));
     return {
       id:enrollment.id,
       alumnoId:idAlumno,
@@ -368,7 +425,10 @@ async function submitMatriculaForm(){
       grado,
       seccion:seccionLabel,
       seccionLetra,
-      curso:course?.textContent||String(enrollment.nrcCurso),
+      curso:course?.nombreCurso||String(enrollment.nrcCurso),
+      docente:course?.nombreDocente||'',
+      idDocente:enrollment.idDocente,
+      idAsignacion:enrollment.idAsignacion,
       nrcCurso:enrollment.nrcCurso,
       anio:periodoAcademico,
       turno:document.getElementById('ci-mat-turno')?.value||'presencial',
@@ -402,6 +462,7 @@ function showDtMatricula(mat){
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Alumno</span><span style="font-size:13px;font-weight:600;color:var(--navy)">${mat.nombre}</span></div>
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">DNI</span><span style="font-size:13px;color:var(--navy)">${mat.dni||'—'}</span></div>
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Curso</span><span style="font-size:13px;color:var(--navy)">${mat.curso||mat.nrcCurso||'—'}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Docente elegido</span><span style="font-size:13px;color:var(--navy)">${mat.docente||'—'}</span></div>
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Fecha de nacimiento</span><span style="font-size:13px;color:var(--navy)">${mat.fechanac||'—'}</span></div>
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Sexo</span><span style="font-size:13px;color:var(--navy)">${sexoLabel(mat.sexo)}</span></div>
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:12px;color:var(--muted)">Procedencia</span><span style="font-size:13px;color:var(--navy)">${procLabel(mat.procedencia)}</span></div>
@@ -427,9 +488,9 @@ function renderMatriculas(){
   const tbody = document.getElementById('matricula-tbody');
   const f = document.getElementById('matricula-filter-estado')?.value||'all';
   const q = (document.getElementById('matricula-search')?.value||'').toLowerCase();
-  let data = allMatriculas.filter(m=>(f==='all'||m.estado===f)&&(!q||`${m.nombre} ${m.seccion} ${m.curso||''}`.toLowerCase().includes(q)));
+  let data = allMatriculas.filter(m=>(f==='all'||m.estado===f)&&(!q||`${m.nombre} ${m.seccion} ${m.curso||''} ${m.docente||''}`.toLowerCase().includes(q)));
   if(!data.length){
-    tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted)">No hay matrículas que coincidan.</td></tr>';
+    tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:40px;color:var(--muted)">No hay matrículas que coincidan.</td></tr>';
     return;
   }
   const estadoBadge = e=>({activa:'b-green',retirada:'b-red'}[e]||'b-gray');
@@ -437,6 +498,7 @@ function renderMatriculas(){
     <td style="padding:10px 16px;font-size:12px;color:var(--muted);white-space:nowrap">${m.nro}</td>
     <td style="padding:10px 16px;font-size:13px;font-weight:500;color:var(--navy)">${m.nombre}</td>
     <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${m.curso||m.nrcCurso||'—'}</td>
+    <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${m.docente||'—'}</td>
     <td style="padding:10px 16px;font-size:13px"><span class="badge b-gray">${m.seccion}</span></td>
     <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${m.anio}</td>
     <td style="padding:10px 16px;font-size:13px;color:var(--muted);white-space:nowrap">${m.fecha}</td>
@@ -508,6 +570,28 @@ function buscarMatriculaPorCodigo(){
   });
 }
 
+function updateStudentEmailPreview(){
+  const forms=[
+    {names:'ci-reg-nombres',surname:'ci-reg-apellidos',email:'ci-reg-email'},
+    {names:'reg-nombres',surname:'reg-apellidos',email:'reg-email'}
+  ];
+  forms.forEach(({names,surname,email})=>{
+    const namesInput=document.getElementById(names);
+    const surnameInput=document.getElementById(surname);
+    const emailInput=document.getElementById(email);
+    if(!namesInput||!surnameInput||!emailInput)return;
+    const localPart=`${namesInput.value} ${surnameInput.value}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g,'')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g,'.')
+      .replace(/^\.+|\.+$/g,'');
+    emailInput.value=localPart&&localPart.length<=64
+      ?`${localPart}@academiadecam.edu.pe`
+      :'';
+  });
+}
 async function saveRegistro(){
   mostrarAvisoFormulario('reg-error', '');
   mostrarAvisoFormulario('ci-reg-feedback', '');
@@ -553,7 +637,7 @@ async function saveRegistro(){
       ?await guardarAlumnoEnServidor(reg)
       :await guardarPersonalEnServidor(reg);
     reg.id=resultado.id;
-    if(tipo!=='alumno')reg.email=resultado.correo;
+    reg.email=resultado.correo||reg.email;
     allRegistros.push(reg);
   }catch(error){
     console.error('No se pudo guardar el registro.',error);
@@ -574,6 +658,21 @@ async function saveRegistro(){
   });
   updateGradoOptions('reg-nivel','reg-grado');
 }
+function configureRegistrationTypeOptions(){
+  const options=CU?.role==='jefe'
+    ?[['alumno','Alumno'],['docente','Profesor'],['registrador','Registrador']]
+    :CU?.role==='registrador'
+      ?[['alumno','Alumno'],['docente','Profesor']]
+      :[];
+  ['ci-reg-tipo','reg-tipo'].forEach(id=>{
+    const select=document.getElementById(id);
+    if(!select)return;
+    const selected=options.some(([value])=>value===select.value)?select.value:'alumno';
+    select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+    select.value=selected;
+    select.disabled=!options.length;
+  });
+}
 function toggleLegacyRegistrationFields(){
   const isAlumno=document.getElementById('reg-tipo')?.value==='alumno';
   const placement=document.getElementById('reg-school-placement');
@@ -582,13 +681,15 @@ function toggleLegacyRegistrationFields(){
   if(emailField)emailField.style.display=isAlumno?'':'none';
   const personalEmailNote=document.getElementById('reg-personal-email-note');
   if(personalEmailNote)personalEmailNote.style.display=isAlumno?'none':'block';
+  const studentEmailNote=document.getElementById('reg-alumno-email-note');
+  if(studentEmailNote)studentEmailNote.style.display=isAlumno?'':'none';
 }
 // Función para el formulario inline de CI_Registro
 function toggleRegistroAlumnoFields(){
   const tipo = document.getElementById('ci-reg-tipo').value;
   const isAlumno = tipo === 'alumno';
   const isDocente = tipo === 'docente';
-  ['ci-reg-sexo-wrap','ci-reg-seccion-wrap','ci-reg-direccion-wrap','ci-reg-apoderado-wrap','ci-reg-fechanac-wrap'].forEach(id=>{
+  ['ci-reg-sexo-wrap','ci-reg-seccion-wrap','ci-reg-direccion-wrap','ci-reg-procedencia-wrap','ci-reg-apoderado-wrap','ci-reg-fechanac-wrap'].forEach(id=>{
     const el=document.getElementById(id);
     if(el) el.style.display = isAlumno ? '' : 'none';
   });
@@ -598,6 +699,8 @@ function toggleRegistroAlumnoFields(){
   if(emailField)emailField.style.display=isAlumno?'':'none';
   const personalEmailNote=document.getElementById('ci-reg-personal-email-note');
   if(personalEmailNote)personalEmailNote.style.display=isAlumno?'none':'block';
+  const studentEmailNote=document.getElementById('ci-reg-alumno-email-note');
+  if(studentEmailNote)studentEmailNote.style.display=isAlumno?'':'none';
 }
 function mostrarErrorRegistro(mensaje){
   mostrarAvisoFormulario('ci-reg-error', mensaje);
@@ -613,20 +716,23 @@ async function submitRegistroForm(){
   const apoderadoNombre=document.getElementById('ci-reg-apoderado')?.value.trim()||'';
   const apoderadoDni=document.getElementById('ci-reg-apo-dni')?.value.trim()||'';
   const apoderadoTelefono=document.getElementById('ci-reg-apo-tel')?.value.trim()||'';
+  const apoderadoEmail=document.getElementById('ci-reg-apo-email')?.value.trim()||'';
+  const apoderadoObservaciones=document.getElementById('ci-reg-apo-observaciones')?.value.trim()||'';
   const nivel=document.getElementById('ci-reg-nivel')?.value||'';
+  const nivelDocente=document.getElementById('ci-reg-nivel-docente')?.value||'';
   const grado=document.getElementById('ci-reg-grado')?.value||'';
   const seccion=document.getElementById('ci-reg-seccionletra')?.value||'';
+  const procedencia=document.getElementById('ci-reg-procedencia')?.value.trim()||'';
   const selectedCourses=Array.from(document.getElementById('ci-reg-cursos')?.selectedOptions||[])
     .map(option=>option.value).filter(Boolean);
-  const assignmentLevel=document.getElementById('ci-reg-docente-nivel')?.value||'';
-  const assignmentGrade=document.getElementById('ci-reg-docente-grado')?.value||'';
-  const assignmentSection=document.getElementById('ci-reg-docente-seccion')?.value||'';
   const assignmentPeriod=document.getElementById('ci-reg-periodo')?.value||'';
   const validation = tipo === 'alumno'
     ? validarRegistroAlumno({nombres, apellidos, dni, fechaNacimiento, telefono, apoderadoNombre, apoderadoDni, apoderadoTelefono, nivel, grado, seccion})
     : (!nombres || !apellidos ? 'Los nombres y apellidos son obligatorios.'
-      : tipo==='docente'&&(!selectedCourses.length||!assignmentLevel||!assignmentGrade||!assignmentSection||!assignmentPeriod)
-        ? 'Selecciona curso, nivel, grado, sección y periodo académico del docente.' : '');
+      : tipo==='docente'&&!['primaria','secundaria'].includes(nivelDocente)
+        ? 'Selecciona el nivel académico del docente.'
+      : tipo==='docente'&&(!selectedCourses.length||!assignmentPeriod)
+        ? 'Selecciona el curso y periodo académico del docente.' : '');
   mostrarErrorRegistro(validation);
   if(validation)return;
   const nombre = buildNombreCompleto(nombres, apellidos);
@@ -638,6 +744,8 @@ async function submitRegistroForm(){
     tipo,
     dni,
     fechanac: fechaNacimiento,
+    procedencia,
+    nivelDocente,
     sexo: document.getElementById('ci-reg-sexo')?.value||'',
     nivel,
     grado,
@@ -649,11 +757,10 @@ async function submitRegistroForm(){
     apoderado: apoderadoNombre,
     apoDni: apoderadoDni,
     apoTel: apoderadoTelefono,
-    asignaciones: tipo==='docente'
-      ? selectedCourses.map(nrcCurso=>({
-        nrcCurso:Number(nrcCurso),nivel:assignmentLevel,grado:Number(assignmentGrade),
-        seccion:assignmentSection,periodoAcademico:assignmentPeriod
-      }))
+    apoEmail: apoderadoEmail,
+    obs: apoderadoObservaciones,
+    asignaciones: tipo==='docente' && selectedCourses.length
+      ? [{nrcCurso:Number(selectedCourses[0]),periodoAcademico:assignmentPeriod}]
       : [],
     fecha: new Date().toLocaleDateString('es-PE')
   };
@@ -663,6 +770,7 @@ async function submitRegistroForm(){
     if(tipo==='alumno'){
       const resultado=await guardarAlumnoEnServidor(reg);
       reg.id=`alumno-${resultado.id}`;
+      reg.email=resultado.correo;
     }else{
       const resultado=await guardarPersonalEnServidor(reg);
       reg.id=`usuario-${resultado.id}`;
@@ -682,7 +790,7 @@ async function submitRegistroForm(){
     mostrarAvisoFormulario(
       'ci-reg-feedback',
       tipo==='alumno'
-        ? 'Registro guardado en la base de datos.'
+        ? `Registro guardado. Correo generado: ${reg.email}.`
         : `Personal registrado con el correo ${reg.email}. Debe cambiar la contraseña al iniciar sesión.`,
       'success'
     );
@@ -690,14 +798,13 @@ async function submitRegistroForm(){
   renderRegistro();
   renderMatriculaAlumnoOptions();
   updateRegistroCount();
-  ['ci-reg-nombres','ci-reg-apellidos','ci-reg-dni','ci-reg-fechanac','ci-reg-direccion','ci-reg-email','ci-reg-tel','ci-reg-apoderado','ci-reg-apo-dni','ci-reg-apo-tel'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-  ['ci-reg-sexo','ci-reg-nivel','ci-reg-seccionletra','ci-reg-docente-nivel','ci-reg-docente-seccion'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['ci-reg-nombres','ci-reg-apellidos','ci-reg-dni','ci-reg-fechanac','ci-reg-direccion','ci-reg-procedencia','ci-reg-email','ci-reg-tel','ci-reg-apoderado','ci-reg-apo-dni','ci-reg-apo-tel','ci-reg-apo-email','ci-reg-apo-observaciones'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['ci-reg-sexo','ci-reg-nivel','ci-reg-nivel-docente','ci-reg-seccionletra'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const courseSelect=document.getElementById('ci-reg-cursos');
   if(courseSelect)Array.from(courseSelect.options).forEach(option=>option.selected=false);
-  ['ci-reg-docente-grado','ci-reg-periodo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['ci-reg-periodo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   toggleRegistroAlumnoFields();
   updateGradoOptions('ci-reg-nivel','ci-reg-grado');
-  updateGradoOptions('ci-reg-docente-nivel','ci-reg-docente-grado');
   // Mostrar detalle del registro recién creado
   showDtRegistro(reg);
 }
@@ -873,12 +980,20 @@ function updateAssignmentList(assignments, courses, teachers){
   }
   const courseNames=new Map(courses.map(course=>[Number(course.nrcCurso),course.nombreCurso]));
   const teacherNames=new Map(teachers.map(teacher=>[
-    Number(teacher.idDocente),`${teacher.nombre} ${teacher.apellido}`
+    Number(teacher.idDocente),`${teacher.nombre} ${teacher.apellido} (${teacher.nivel})`
   ]));
+  const groupedAssignments=new Map();
   assignments.forEach(assignment=>{
+    const key=`${assignment.idDocente}:${assignment.nrcCurso}:${assignment.periodoAcademico}`;
+    if(!groupedAssignments.has(key))groupedAssignments.set(key,{...assignment,secciones:new Set()});
+    groupedAssignments.get(key).secciones.add(
+      `${assignment.nivel}:${assignment.grado}:${assignment.seccion}`
+    );
+  });
+  groupedAssignments.forEach(assignment=>{
     const row=document.createElement('div');
     row.style.cssText='padding:7px 0;border-bottom:1px solid var(--border);font-size:12px';
-    row.textContent=`${teacherNames.get(Number(assignment.idDocente))||'Docente'} — ${courseNames.get(Number(assignment.nrcCurso))||assignment.nombreCurso} — ${formatAcademicSection(assignment.nivel,assignment.grado,assignment.seccion)} — ${assignment.periodoAcademico}`;
+    row.textContent=`${teacherNames.get(Number(assignment.idDocente))||'Docente'} — ${courseNames.get(Number(assignment.nrcCurso))||assignment.nombreCurso} — ${assignment.secciones.size} secciones — ${assignment.periodoAcademico}`;
     list.append(row);
   });
 }
@@ -901,8 +1016,8 @@ async function academicRequest(path, method='GET', payload){
 }
 
 async function loadMatriculaCourses(){
-  const courseSelect=document.getElementById('ci-mat-cursos');
-  if(!courseSelect)return;
+  const courseContainer=document.getElementById('ci-mat-cursos');
+  if(!courseContainer)return;
   const requestId=++matriculaCourseRequest;
   const level=document.getElementById('ci-mat-nivel')?.value||'';
   const grade=document.getElementById('ci-mat-grado')?.value||'';
@@ -911,28 +1026,102 @@ async function loadMatriculaCourses(){
   const hint=document.getElementById('ci-mat-cursos-hint');
   const maxGrade=level==='primaria'?6:level==='secundaria'?5:0;
   if(!maxGrade||!grade||Number(grade)>maxGrade||!['A','B','C'].includes(section)||!/^\d{4}-(I|II)$/.test(period)){
-    setAcademicOptions('ci-mat-cursos',[],'Primero selecciona grado, sección y periodo',course=>course.nrcCurso,course=>course.nombreCurso);
-    courseSelect.disabled=true;
+    renderMatriculaCourseOfferings([],'Primero selecciona grado, sección y periodo.');
     if(hint)hint.textContent='Selecciona grado, sección y periodo para ver los cursos con docente asignado.';
     return;
   }
-  courseSelect.disabled=true;
-  setAcademicOptions('ci-mat-cursos',[],'Cargando cursos...',course=>course.nrcCurso,course=>course.nombreCurso);
+  courseContainer.textContent='Cargando cursos y docentes...';
   try{
     const courses=await academicRequest(
       `/api/curso?nivel=${encodeURIComponent(level)}&grado=${encodeURIComponent(grade)}&seccion=${encodeURIComponent(section)}&periodo=${encodeURIComponent(period)}`
     );
     if(requestId!==matriculaCourseRequest)return;
-    setAcademicOptions('ci-mat-cursos',courses,courses.length?'Selecciona cursos':'No hay cursos disponibles',course=>course.nrcCurso,course=>`${course.nombreCurso} (${course.nrcCurso})`);
-    courseSelect.disabled=!courses.length;
+    renderMatriculaCourseOfferings(
+      courses,
+      'No hay cursos ni docentes disponibles para esta sección y periodo.'
+    );
     if(hint)hint.textContent=courses.length
-      ? 'Puedes elegir varios cursos ofrecidos para este grado y periodo.'
-      : 'No hay cursos con docente asignado para este grado y periodo.';
+      ? 'Elige un docente por cada curso que el alumno llevará. Puedes dejar los demás sin seleccionar.'
+      : 'No hay cursos con docentes asignados para este grado y periodo.';
   }catch(error){
     if(requestId!==matriculaCourseRequest)return;
-    setAcademicOptions('ci-mat-cursos',[],'No se pudieron cargar los cursos',course=>course.nrcCurso,course=>course.nombreCurso);
-    courseSelect.disabled=true;
+    renderMatriculaCourseOfferings([],'No se pudieron cargar los cursos y docentes.');
     if(hint)hint.textContent=error.message||'No se pudieron cargar los cursos disponibles.';
+  }
+}
+
+async function loadStudentEnrollmentOptions(){
+  const requestId=++studentMatriculaRequest;
+  const coursesContainer=document.getElementById('student-mat-courses');
+  const periodSelect=document.getElementById('student-mat-period');
+  const currentContainer=document.getElementById('student-mat-current');
+  const locationContainer=document.getElementById('student-mat-location');
+  if(!coursesContainer||!periodSelect)return;
+  setStudentMatriculaMessage('');
+  coursesContainer.textContent='Cargando cursos disponibles...';
+  try{
+    const period=periodSelect.value;
+    const suffix=period?`?periodo=${encodeURIComponent(period)}`:'';
+    const data=await academicRequest(`/api/matricula/opciones${suffix}`);
+    if(requestId!==studentMatriculaRequest)return;
+    const previousPeriod=periodSelect.value;
+    periodSelect.replaceChildren();
+    data.periodos.forEach(value=>periodSelect.add(new Option(value,value)));
+    if(data.periodoAcademico)periodSelect.value=data.periodoAcademico;
+    if(previousPeriod&&data.periodos.includes(previousPeriod))periodSelect.value=previousPeriod;
+    if(locationContainer){
+      const location=data.ubicacion||{};
+      locationContainer.textContent=formatAcademicSection(location.nivel,location.grado,location.seccion);
+    }
+    if(currentContainer){
+      currentContainer.textContent=data.matriculas.length
+        ? `Ya estás matriculado en: ${data.matriculas.map(item=>`${item.nombreCurso} — ${item.nombreDocente}`).join('; ')}.`
+        : 'Aún no tienes cursos matriculados en este periodo.';
+    }
+    renderMatriculaCourseOfferings(
+      data.cursos,
+      data.periodos.length
+        ? 'No hay más cursos disponibles para tu sección en este periodo.'
+        : 'No hay un periodo académico activo para matrícula.',
+      'student-mat-courses'
+    );
+    return true;
+  }catch(error){
+    if(requestId!==studentMatriculaRequest)return;
+    renderMatriculaCourseOfferings([],'No se pudieron cargar las opciones de matrícula.','student-mat-courses');
+    setStudentMatriculaMessage(error.message||'No se pudieron cargar las opciones de matrícula.',true);
+    return false;
+  }
+}
+
+function setStudentMatriculaMessage(message,isError=false){
+  const element=document.getElementById('student-mat-message');
+  if(!element)return;
+  element.textContent=message;
+  element.hidden=!message;
+  element.style.color=isError?'#b91c1c':'#166534';
+}
+
+async function submitStudentMatricula(){
+  const period=document.getElementById('student-mat-period')?.value||'';
+  const selectedCourses=getSelectedMatriculaCourses('student-mat-courses');
+  if(!period||!selectedCourses.length){
+    setStudentMatriculaMessage('Selecciona un periodo y al menos un curso con su docente.',true);
+    return;
+  }
+  const button=document.querySelector("#page-matricula button[onclick='submitStudentMatricula()']");
+  if(button)button.disabled=true;
+  try{
+    const result=await academicRequest('/api/matricula','POST',{
+      periodoAcademico:period,
+      cursos:selectedCourses.map(({nrcCurso,idAsignacion})=>({nrcCurso,idAsignacion}))
+    });
+    const refreshed=await loadStudentEnrollmentOptions();
+    if(refreshed)setStudentMatriculaMessage(`Matrícula completada en ${result.matriculas.length} curso(s).`);
+  }catch(error){
+    setStudentMatriculaMessage(error.message||'No se pudo completar la matrícula.',true);
+  }finally{
+    if(button)button.disabled=false;
   }
 }
 
@@ -947,14 +1136,11 @@ async function loadAcademicManagementData(){
     ]);
     setAcademicOptions('assignment-course',courses,'Selecciona un curso',course=>course.nrcCurso,course=>`${course.nombreCurso} (${course.nrcCurso})`);
     setAcademicOptions('ci-reg-cursos',courses,'',course=>course.nrcCurso,course=>`${course.nombreCurso} (${course.nrcCurso})`);
-    setAcademicOptions('ci-mat-cursos',[],'Primero selecciona grado, sección y periodo',course=>course.nrcCurso,course=>course.nombreCurso);
-    document.getElementById('ci-mat-cursos').disabled=true;
+    renderMatriculaCourseOfferings([],'Primero selecciona grado, sección y periodo.');
     setAcademicOptions('assignment-period',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
     setAcademicOptions('ci-reg-periodo',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
     setAcademicOptions('ci-mat-periodo',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
-    setAcademicOptions('assignment-teacher',teachers,'Selecciona un docente',teacher=>teacher.idDocente,teacher=>`${teacher.nombre} ${teacher.apellido} — ${teacher.nombreCurso}`);
-    updateGradoOptions('assignment-level','assignment-grade');
-    updateGradoOptions('ci-reg-docente-nivel','ci-reg-docente-grado');
+    setAcademicOptions('assignment-teacher',teachers,'Selecciona un docente',teacher=>teacher.idDocente,teacher=>`${teacher.nombre} ${teacher.apellido} — ${teacher.nombreCurso} (${teacher.nivel})`);
     const assignmentTeacher=document.getElementById('assignment-teacher');
     const assignmentCourse=document.getElementById('assignment-course');
     const teacherById=new Map(teachers.map(teacher=>[Number(teacher.idDocente),teacher]));
@@ -974,6 +1160,22 @@ async function loadAcademicManagementData(){
   }catch(error){
     console.error('No se pudo cargar la gestión académica.',error);
     showAcademicManagementMessage(error.message||'No se pudo cargar la gestión académica.',true);
+    return false;
+  }
+}
+async function loadRegistrationOptions(){
+  if(!CU||CU.role!=='registrador')return false;
+  try{
+    const [courses,years]=await Promise.all([
+      academicRequest('/api/curso'),
+      academicRequest('/api/anio-academico')
+    ]);
+    setAcademicOptions('ci-reg-cursos',courses,'Selecciona un curso',course=>course.nrcCurso,course=>`${course.nombreCurso} (${course.nrcCurso})`);
+    setAcademicOptions('ci-reg-periodo',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
+    return true;
+  }catch(error){
+    console.error('No se pudieron cargar las opciones para registrar docentes.',error);
+    mostrarErrorRegistro(error.message||'No se pudieron cargar los cursos y periodos.');
     return false;
   }
 }
@@ -1037,18 +1239,15 @@ async function createAcademicAssignment(){
   const payload={
     idDocente:document.getElementById('assignment-teacher')?.value,
     nrcCurso:document.getElementById('assignment-course')?.value,
-    nivel:document.getElementById('assignment-level')?.value,
-    grado:Number(document.getElementById('assignment-grade')?.value),
-    seccion:document.getElementById('assignment-section')?.value,
     periodoAcademico:document.getElementById('assignment-period')?.value
   };
   if(Object.values(payload).some(value=>!value)){
-    showAcademicManagementMessage('Selecciona docente, curso, nivel, grado, sección y periodo.',true);
+    showAcademicManagementMessage('Selecciona docente, curso y periodo.',true);
     return;
   }
   try{
     await academicRequest('/api/asignacion-docente','POST',payload);
-    if(await loadAcademicManagementData())showAcademicManagementMessage('Asignación registrada correctamente.');
+    if(await loadAcademicManagementData())showAcademicManagementMessage('Docente asignado a todas las secciones del curso.');
   }catch(error){
     showAcademicManagementMessage(error.message,true);
   }

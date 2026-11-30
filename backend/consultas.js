@@ -59,10 +59,13 @@ async function obtenerDatosDashboard(session = {}) {
   `);
   const [asistenciasRows] = await pool.query('SELECT * FROM asistencia ORDER BY fecha DESC, idAsistencia DESC');
   const [matriculasRows] = await pool.query(`
-    SELECT m.*, CONCAT(a.nombre, ' ', a.apellido) AS nombreAlumno, c.nombreCurso
+    SELECT m.*, CONCAT(a.nombre, ' ', a.apellido) AS nombreAlumno, c.nombreCurso,
+      CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
     FROM matricula m
     INNER JOIN alumno a ON a.idAlumno = m.idAlumno
     INNER JOIN curso c ON c.nrcCurso = m.nrcCurso
+    INNER JOIN asignacion_docente ad ON ad.idAsignacion = m.idAsignacion
+    INNER JOIN docente d ON d.idDocente = ad.idDocente
     ORDER BY m.idMatricula DESC
   `);
   const [reclamosRows] = await pool.query(`
@@ -78,7 +81,7 @@ async function obtenerDatosDashboard(session = {}) {
   let teacherAssignments = [];
   if (session.role === 'teacher') {
     const [assignments] = await pool.query(
-      `SELECT idAsignacion, nrcCurso, nivel, grado, seccion, periodoAcademico
+      `SELECT idAsignacion, idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico
        FROM asignacion_docente
        WHERE idDocente = ? AND estado = 'activa'`,
       [session.idDocente]
@@ -90,6 +93,7 @@ async function obtenerDatosDashboard(session = {}) {
         const student = alumnosRows.find(item => item.idAlumno === enrollment.idAlumno);
         if (enrollment.nrcCurso === assignment.nrcCurso &&
             enrollment.periodoAcademico === assignment.periodoAcademico &&
+            enrollment.idAsignacion === assignment.idAsignacion &&
             enrollment.estado === 'activa' && mismaUbicacion(enrollment, assignment) && student) {
           assignedStudentIds.add(student.idAlumno);
         }
@@ -98,11 +102,13 @@ async function obtenerDatosDashboard(session = {}) {
     const belongsToTeacher = item => teacherAssignments.some(assignment =>
       assignment.nrcCurso === item.nrcCurso &&
       assignment.periodoAcademico === item.periodoAcademico &&
+      item.idDocente === assignment.idDocente &&
       (item.idDocente == null || item.idDocente === session.idDocente) &&
       matriculasRows.some(enrollment =>
         enrollment.idAlumno === item.idAlumno &&
         enrollment.nrcCurso === assignment.nrcCurso &&
         enrollment.periodoAcademico === assignment.periodoAcademico &&
+        enrollment.idAsignacion === assignment.idAsignacion &&
         mismaUbicacion(enrollment, assignment)
       )
     );
@@ -113,6 +119,7 @@ async function obtenerDatosDashboard(session = {}) {
       teacherAssignments.some(assignment =>
         assignment.nrcCurso === enrollment.nrcCurso &&
         assignment.periodoAcademico === enrollment.periodoAcademico &&
+        assignment.idAsignacion === enrollment.idAsignacion &&
         mismaUbicacion(assignment, enrollment)
       )
     );

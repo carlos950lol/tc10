@@ -119,7 +119,7 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&quot;email&quot;:&quot;${__P(login_email,registrador@acadecam.edu.pe)}&quot;,&quot;password&quot;:&quot;${__P(login_password,reg2024)}&quot;,&quot;role&quot;:&quot;registrador&quot;}</stringProp>
+                <stringProp name="Argument.value">{&quot;email&quot;:&quot;${__P(login_email,jefe@acadecam.edu.pe)}&quot;,&quot;password&quot;:&quot;${__P(login_password,jefe2024)}&quot;,&quot;role&quot;:&quot;${__P(login_role,jefe)}&quot;}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
                 <boolProp name="HTTPArgument.use_equals">true</boolProp>
                 <stringProp name="Argument.name"></stringProp>

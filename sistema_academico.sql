@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS docente (
     idDocente INT NOT NULL AUTO_INCREMENT,
     nombre VARCHAR(100) NOT NULL,
     apellido VARCHAR(100) NOT NULL,
+    nivel ENUM('primaria', 'secundaria') NOT NULL,
     especialidad VARCHAR(100) NULL,
     correo VARCHAR(150) NULL,
     telefono VARCHAR(20) NULL,
@@ -107,11 +108,12 @@ ALTER TABLE docente
         REFERENCES curso (nrcCurso)
         ON UPDATE CASCADE ON DELETE RESTRICT;
 
--- Matricula: entidad asociativa entre alumno, curso y su ubicacion escolar.
+-- Matricula: vincula al alumno con una oferta docente concreta.
 CREATE TABLE IF NOT EXISTS matricula (
     idMatricula INT NOT NULL AUTO_INCREMENT,
     idAlumno INT NOT NULL,
     nrcCurso INT NOT NULL,
+    idAsignacion INT NOT NULL,
     fecha DATE NOT NULL,
     periodoAcademico VARCHAR(20) NOT NULL,
     nivel ENUM('primaria', 'secundaria') NOT NULL,
@@ -303,18 +305,18 @@ IF @cargar_datos_demo = 1 THEN
 INSERT IGNORE INTO alumno
     (idAlumno, nombre, apellido, nivel, grado, seccion, dni, correo, telefono, fechaNacimiento, sexo, procedencia, direccion, estado)
 VALUES
-(1, 'Valeria', 'Castillo Rojas', 'primaria', 3, 'A', '74125896', 'vcastillo@academiadecam.edu.pe', '987654321', '2018-03-18', 'Femenino', 'Comas, Lima', 'Av. Los Alisos 184, Comas, Lima', 'activo'),
-(2, 'Diego', 'Mendoza Salazar', 'primaria', 4, 'B', '72841653', 'dmendoza@academiadecam.edu.pe', '986321450', '2017-11-07', 'Masculino', 'San Juan de Lurigancho, Lima', 'Jr. Las Palmeras 527, San Juan de Lurigancho, Lima', 'activo'),
-(3, 'Camila', 'Torres Huaman', 'primaria', 2, 'C', '75630981', 'ctorres@academiadecam.edu.pe', '985147236', '2019-01-25', 'Femenino', 'Villa El Salvador, Lima', 'Mz. D Lt. 16, sector 3, Villa El Salvador, Lima', 'activo'),
-(4, 'Mateo', 'Quispe Navarro', 'primaria', 5, 'A', '71984562', 'mquispe@academiadecam.edu.pe', '984236517', '2016-08-12', 'Masculino', 'Ate, Lima', 'Calle Los Nogales 238, Ate, Lima', 'activo'),
-(5, 'Luciana', 'Paredes Flores', 'primaria', 6, 'B', '76851420', 'lparedes@academiadecam.edu.pe', '983741526', '2015-06-30', 'Femenino', 'San Miguel, Lima', 'Jr. Maranga 415, San Miguel, Lima', 'activo'),
-(6, 'Sebastian', 'Vargas Leon', 'secundaria', 1, 'C', '73419685', 'svargas@academiadecam.edu.pe', '982654713', '2014-04-16', 'Masculino', 'Los Olivos, Lima', 'Av. Las Magnolias 691, Los Olivos, Lima', 'activo'),
-(7, 'Andrea', 'Salinas Vega', 'secundaria', 2, 'A', '78204519', 'asalinas@academiadecam.edu.pe', '981563742', '2013-09-21', 'Femenino', 'Chorrillos, Lima', 'Calle Los Cedros 352, Chorrillos, Lima', 'activo'),
-(8, 'Nicolas', 'Fernandez Ruiz', 'secundaria', 3, 'B', '70541863', 'nfernandez@academiadecam.edu.pe', '980472631', '2012-10-03', 'Masculino', 'San Martín de Porres, Lima', 'Jr. Los Pinos 804, San Martín de Porres, Lima', 'suspendido'),
-(9, 'Renata', 'Flores Medina', 'secundaria', 4, 'C', '71620384', 'rflores@academiadecam.edu.pe', '979851264', '2011-10-11', 'Femenino', 'Santiago de Surco, Lima', 'Av. Los Álamos 126, Santiago de Surco, Lima', 'activo'),
-(10, 'Gabriel', 'Cruz Paredes', 'secundaria', 5, 'A', '74851629', 'gcruz@academiadecam.edu.pe', '978642315', '2010-02-27', 'Masculino', 'Pueblo Libre, Lima', 'Jr. Bolívar 473, Pueblo Libre, Lima', 'activo'),
-(11, 'Sofia', 'Mamani Rios', 'primaria', 3, 'B', '76984512', 'smamani@academiadecam.edu.pe', '977531426', '2018-07-19', 'Femenino', 'Rímac, Lima', 'Calle Amancaes 219, Rímac, Lima', 'activo'),
-(12, 'Bruno', 'Herrera Luna', 'secundaria', 5, 'C', '78310456', 'bherrera@academiadecam.edu.pe', '976420531', '2010-01-09', 'Masculino', 'La Victoria, Lima', 'Av. México 638, La Victoria, Lima', 'activo');
+(1, 'Valeria', 'Castillo Rojas', 'primaria', 3, 'A', '74125896', 'valeria.castillo.rojas@academiadecam.edu.pe', '987654321', '2018-03-18', 'Femenino', 'Comas, Lima', 'Av. Los Alisos 184, Comas, Lima', 'activo'),
+(2, 'Diego', 'Mendoza Salazar', 'primaria', 4, 'B', '72841653', 'diego.mendoza.salazar@academiadecam.edu.pe', '986321450', '2017-11-07', 'Masculino', 'San Juan de Lurigancho, Lima', 'Jr. Las Palmeras 527, San Juan de Lurigancho, Lima', 'activo'),
+(3, 'Camila', 'Torres Huaman', 'primaria', 2, 'C', '75630981', 'camila.torres.huaman@academiadecam.edu.pe', '985147236', '2019-01-25', 'Femenino', 'Villa El Salvador, Lima', 'Mz. D Lt. 16, sector 3, Villa El Salvador, Lima', 'activo'),
+(4, 'Mateo', 'Quispe Navarro', 'primaria', 5, 'A', '71984562', 'mateo.quispe.navarro@academiadecam.edu.pe', '984236517', '2016-08-12', 'Masculino', 'Ate, Lima', 'Calle Los Nogales 238, Ate, Lima', 'activo'),
+(5, 'Luciana', 'Paredes Flores', 'primaria', 6, 'B', '76851420', 'luciana.paredes.flores@academiadecam.edu.pe', '983741526', '2015-06-30', 'Femenino', 'San Miguel, Lima', 'Jr. Maranga 415, San Miguel, Lima', 'activo'),
+(6, 'Sebastian', 'Vargas Leon', 'secundaria', 1, 'C', '73419685', 'sebastian.vargas.leon@academiadecam.edu.pe', '982654713', '2014-04-16', 'Masculino', 'Los Olivos, Lima', 'Av. Las Magnolias 691, Los Olivos, Lima', 'activo'),
+(7, 'Andrea', 'Salinas Vega', 'secundaria', 2, 'A', '78204519', 'andrea.salinas.vega@academiadecam.edu.pe', '981563742', '2013-09-21', 'Femenino', 'Chorrillos, Lima', 'Calle Los Cedros 352, Chorrillos, Lima', 'activo'),
+(8, 'Nicolas', 'Fernandez Ruiz', 'secundaria', 3, 'B', '70541863', 'nicolas.fernandez.ruiz@academiadecam.edu.pe', '980472631', '2012-10-03', 'Masculino', 'San Martín de Porres, Lima', 'Jr. Los Pinos 804, San Martín de Porres, Lima', 'suspendido'),
+(9, 'Renata', 'Flores Medina', 'secundaria', 4, 'C', '71620384', 'renata.flores.medina@academiadecam.edu.pe', '979851264', '2011-10-11', 'Femenino', 'Santiago de Surco, Lima', 'Av. Los Álamos 126, Santiago de Surco, Lima', 'activo'),
+(10, 'Gabriel', 'Cruz Paredes', 'secundaria', 5, 'A', '74851629', 'gabriel.cruz.paredes@academiadecam.edu.pe', '978642315', '2010-02-27', 'Masculino', 'Pueblo Libre, Lima', 'Jr. Bolívar 473, Pueblo Libre, Lima', 'activo'),
+(11, 'Sofia', 'Mamani Rios', 'primaria', 3, 'B', '76984512', 'sofia.mamani.rios@academiadecam.edu.pe', '977531426', '2018-07-19', 'Femenino', 'Rímac, Lima', 'Calle Amancaes 219, Rímac, Lima', 'activo'),
+(12, 'Bruno', 'Herrera Luna', 'secundaria', 5, 'C', '78310456', 'bruno.herrera.luna@academiadecam.edu.pe', '976420531', '2010-01-09', 'Masculino', 'La Victoria, Lima', 'Av. México 638, La Victoria, Lima', 'activo');
 
 SET @nuevo_alumno := 1;
 WHILE @nuevo_alumno <= 120 DO
@@ -349,9 +351,9 @@ WHILE @nuevo_alumno <= 120 DO
         @seccion_alumno,
         CONCAT('80', LPAD(@nuevo_alumno, 6, '0')),
         CONCAT(
-            LOWER(LEFT(@nombre_alumno, 1)),
-            LOWER(@apellido_alumno),
-            IF(@nuevo_alumno = 72, '72', ''),
+            LOWER(@nombre_alumno),
+            '.',
+            REPLACE(LOWER(@apellido_alumno), ' ', '.'),
             '@academiadecam.edu.pe'
         ),
         CONCAT('900', LPAD(@nuevo_alumno, 6, '0')),
@@ -398,27 +400,29 @@ INSERT IGNORE INTO curso (nrcCurso, nombreCurso, descripcion, creditos, horasSem
 (1103, 'Programación', 'Pensamiento computacional y fundamentos de programación.', 4, 5, 'activo'),
 (1104, 'Educación Física', 'Actividad física, salud y trabajo en equipo.', 2, 4, 'activo');
 
-INSERT IGNORE INTO docente (idDocente, nombre, apellido, especialidad, correo, telefono, nrcCurso, estado) VALUES
-(1, 'Mariana', 'Soto Delgado', 'Matemáticas', 'msoto@acadecam.edu.pe', '976123450', 1101, 'activo'),
-(2, 'Jorge', 'Ramirez Ponce', 'Comunicación', 'jramirez@acadecam.edu.pe', '975234601', 1102, 'activo'),
-(3, 'Patricia', 'Nunez Cabrera', 'Programación', 'pnunez@acadecam.edu.pe', '974345612', 1103, 'activo'),
-(4, 'Ricardo', 'Vega Molina', 'Educación Física', 'rvega@acadecam.edu.pe', '973456123', 1104, 'activo'),
-(5, 'Elena', 'Campos Ruiz', 'Matemáticas', 'ecampos@acadecam.edu.pe', '972345614', 1101, 'activo'),
-(6, 'Oscar', 'Paredes Silva', 'Comunicación', 'oparedes@acadecam.edu.pe', '971234605', 1102, 'activo'),
-(7, 'Lucia', 'Torres Medina', 'Programación', 'ltorres@acadecam.edu.pe', '970123456', 1103, 'activo'),
-(8, 'Daniel', 'Rojas Castillo', 'Educación Física', 'drojas@acadecam.edu.pe', '970234567', 1104, 'activo');
+INSERT IGNORE INTO docente (idDocente, nombre, apellido, nivel, especialidad, correo, telefono, nrcCurso, estado) VALUES
+(1, 'Mariana', 'Soto Delgado', 'primaria', 'Matemáticas', 'mariana.soto.delgado@acadecam.edu.pe', '976123450', 1101, 'activo'),
+(2, 'Jorge', 'Ramirez Ponce', 'primaria', 'Comunicación', 'jorge.ramirez.ponce@acadecam.edu.pe', '975234601', 1102, 'activo'),
+(3, 'Patricia', 'Nunez Cabrera', 'primaria', 'Programación', 'patricia.nunez.cabrera@acadecam.edu.pe', '974345612', 1103, 'activo'),
+(4, 'Ricardo', 'Vega Molina', 'primaria', 'Educación Física', 'ricardo.vega.molina@acadecam.edu.pe', '973456123', 1104, 'activo'),
+(5, 'Elena', 'Campos Ruiz', 'primaria', 'Matemáticas', 'elena.campos.ruiz@acadecam.edu.pe', '972345614', 1101, 'activo'),
+(6, 'Oscar', 'Paredes Silva', 'primaria', 'Comunicación', 'oscar.paredes.silva@acadecam.edu.pe', '971234605', 1102, 'activo'),
+(7, 'Lucia', 'Torres Medina', 'primaria', 'Programación', 'lucia.torres.medina@acadecam.edu.pe', '970123456', 1103, 'activo'),
+(8, 'Daniel', 'Rojas Castillo', 'primaria', 'Educación Física', 'daniel.rojas.castillo@acadecam.edu.pe', '970234567', 1104, 'activo');
 
 SET @nuevo_docente := 1;
 WHILE @nuevo_docente <= 10 DO
-    INSERT INTO docente (idDocente, nombre, apellido, especialidad, correo, telefono, nrcCurso, estado)
+    INSERT INTO docente (idDocente, nombre, apellido, nivel, especialidad, correo, telefono, nrcCurso, estado)
     VALUES (
         @nuevo_docente + 8,
         ELT(@nuevo_docente, 'Adriana', 'Felipe', 'Miriam', 'Esteban', 'Valentina', 'Raul', 'Natalia', 'Hector', 'Paola', 'Ivan'),
         ELT(@nuevo_docente, 'Arce', 'Benavides', 'Campos', 'Del Rio', 'Espinoza', 'Fuentes', 'Guzman', 'Huerta', 'Iriarte', 'Jurado'),
+        'primaria',
         ELT(MOD(@nuevo_docente - 1, 4) + 1, 'Matemáticas', 'Comunicación', 'Programación', 'Educación Física'),
         CONCAT(
-            LOWER(LEFT(ELT(@nuevo_docente, 'Adriana', 'Felipe', 'Miriam', 'Esteban', 'Valentina', 'Raul', 'Natalia', 'Hector', 'Paola', 'Ivan'), 1)),
-            REPLACE(LOWER(ELT(@nuevo_docente, 'Arce', 'Benavides', 'Campos', 'Del Rio', 'Espinoza', 'Fuentes', 'Guzman', 'Huerta', 'Iriarte', 'Jurado')), ' ', ''),
+            LOWER(ELT(@nuevo_docente, 'Adriana', 'Felipe', 'Miriam', 'Esteban', 'Valentina', 'Raul', 'Natalia', 'Hector', 'Paola', 'Ivan')),
+            '.',
+            REPLACE(LOWER(ELT(@nuevo_docente, 'Arce', 'Benavides', 'Campos', 'Del Rio', 'Espinoza', 'Fuentes', 'Guzman', 'Huerta', 'Iriarte', 'Jurado')), ' ', '.'),
             '@acadecam.edu.pe'
         ),
         CONCAT('970', LPAD(300000 + @nuevo_docente, 6, '0')),
@@ -427,6 +431,28 @@ WHILE @nuevo_docente <= 10 DO
     );
     SET @nuevo_docente := @nuevo_docente + 1;
 END WHILE;
+
+INSERT INTO docente
+    (idDocente, nombre, apellido, nivel, especialidad, correo, telefono, nrcCurso, estado)
+VALUES
+(19, 'Valeria Camila', 'Rios Paredes', 'secundaria', 'Matemáticas', 'valeria.camila.rios.paredes@acadecam.edu.pe', '984100001', 1101, 'activo'),
+(20, 'Mateo Alejandro', 'Salazar Huaman', 'secundaria', 'Comunicación', 'mateo.alejandro.salazar.huaman@acadecam.edu.pe', '984100002', 1102, 'activo'),
+(21, 'Camila Lucia', 'Cardenas Medina', 'secundaria', 'Programación', 'camila.lucia.cardenas.medina@acadecam.edu.pe', '984100003', 1103, 'activo'),
+(22, 'Diego Alonso', 'Quiroz Rojas', 'secundaria', 'Educación Física', 'diego.alonso.quiroz.rojas@acadecam.edu.pe', '984100004', 1104, 'activo'),
+(23, 'Emilia Fernanda', 'Valdivia Cruz', 'secundaria', 'Matemáticas', 'emilia.fernanda.valdivia.cruz@acadecam.edu.pe', '984100005', 1101, 'activo'),
+(24, 'Fabio Andres', 'Lujan Herrera', 'secundaria', 'Comunicación', 'fabio.andres.lujan.herrera@acadecam.edu.pe', '984100006', 1102, 'activo'),
+(25, 'Gabriela Noemi', 'Villanueva Soto', 'secundaria', 'Programación', 'gabriela.noemi.villanueva.soto@acadecam.edu.pe', '984100007', 1103, 'activo'),
+(26, 'Hugo Martin', 'Cabrera Leon', 'secundaria', 'Educación Física', 'hugo.martin.cabrera.leon@acadecam.edu.pe', '984100008', 1104, 'activo'),
+(27, 'Ines Patricia', 'Contreras Flores', 'secundaria', 'Matemáticas', 'ines.patricia.contreras.flores@acadecam.edu.pe', '984100009', 1101, 'activo'),
+(28, 'Joaquin Rafael', 'Montes Silva', 'secundaria', 'Comunicación', 'joaquin.rafael.montes.silva@acadecam.edu.pe', '984100010', 1102, 'activo'),
+(29, 'Karen Marisol', 'Tello Vargas', 'secundaria', 'Programación', 'karen.marisol.tello.vargas@acadecam.edu.pe', '984100011', 1103, 'activo'),
+(30, 'Luis Enrique', 'Arce Campos', 'secundaria', 'Educación Física', 'luis.enrique.arce.campos@acadecam.edu.pe', '984100012', 1104, 'activo'),
+(31, 'Mariana Belen', 'Fuentes Ibarra', 'secundaria', 'Matemáticas', 'mariana.belen.fuentes.ibarra@acadecam.edu.pe', '984100013', 1101, 'activo'),
+(32, 'Nicolas Eduardo', 'Delgado Ruiz', 'secundaria', 'Comunicación', 'nicolas.eduardo.delgado.ruiz@acadecam.edu.pe', '984100014', 1102, 'activo'),
+(33, 'Olivia Teresa', 'Mendez Garcia', 'secundaria', 'Programación', 'olivia.teresa.mendez.garcia@acadecam.edu.pe', '984100015', 1103, 'activo'),
+(34, 'Pedro Ivan', 'Ponce Gutierrez', 'secundaria', 'Educación Física', 'pedro.ivan.ponce.gutierrez@acadecam.edu.pe', '984100016', 1104, 'activo'),
+(35, 'Renata Sofia', 'Benavides Torres', 'secundaria', 'Matemáticas', 'renata.sofia.benavides.torres@acadecam.edu.pe', '984100017', 1101, 'activo'),
+(36, 'Sergio Daniel', 'Espinoza Cueva', 'secundaria', 'Comunicación', 'sergio.daniel.espinoza.cueva@acadecam.edu.pe', '984100018', 1102, 'activo');
 
 INSERT IGNORE INTO calificacion (idCalificacion, idAlumno, nrcCurso, tipoEvaluacion, nota, fecha, porcentaje, observacion, estado) VALUES
 (1, 1, 1101, 'Practica 1', 18.00, '2026-08-28', 20.00, 'Buen manejo de algoritmos.', 'registrada'),
@@ -522,9 +548,9 @@ WHILE @nuevo_alumno <= 120 DO
     INSERT INTO usuario (correo, contrasena, nombre, rol, idAlumno, estado, debeCambiarContrasena)
     VALUES (
         CONCAT(
-            LOWER(LEFT(@nombre_alumno, 1)),
-            LOWER(@apellido_alumno),
-            IF(@nuevo_alumno = 72, '72', ''),
+            LOWER(@nombre_alumno),
+            '.',
+            REPLACE(LOWER(@apellido_alumno), ' ', '.'),
             '@academiadecam.edu.pe'
         ),
         @clave_inicial,
@@ -551,7 +577,7 @@ WHILE @nuevo_docente <= 10 DO
     );
     INSERT INTO usuario (correo, contrasena, nombre, rol, idDocente, estado, debeCambiarContrasena)
     VALUES (
-        CONCAT(LOWER(LEFT(@nombre_docente, 1)), REPLACE(LOWER(@apellido_docente), ' ', ''), '@acadecam.edu.pe'),
+        CONCAT(LOWER(@nombre_docente), '.', REPLACE(LOWER(@apellido_docente), ' ', '.'), '@acadecam.edu.pe'),
         @clave_inicial,
         CONCAT(@nombre_docente, ' ', @apellido_docente),
         'teacher',
@@ -561,6 +587,11 @@ WHILE @nuevo_docente <= 10 DO
     );
     SET @nuevo_docente := @nuevo_docente + 1;
 END WHILE;
+
+INSERT INTO usuario (correo, contrasena, nombre, rol, idDocente, estado, debeCambiarContrasena)
+SELECT correo, @clave_inicial, CONCAT(nombre, ' ', apellido), 'teacher', idDocente, 'activo', 1
+FROM docente
+WHERE nivel = 'secundaria';
 
 INSERT INTO usuario (correo, contrasena, nombre, rol, estado, debeCambiarContrasena) VALUES
 ('gmendoza@acadecam.edu.pe', @clave_inicial, 'Gabriela Mendoza', 'jefe', 'activo', 1),
@@ -617,7 +648,8 @@ CREATE TABLE IF NOT EXISTS asignacion_docente (
     periodoAcademico VARCHAR(20) NOT NULL,
     estado ENUM('activa', 'inactiva') NOT NULL DEFAULT 'activa',
     PRIMARY KEY (idAsignacion),
-    UNIQUE KEY uq_asignacion_oferta (nrcCurso, nivel, grado, seccion, periodoAcademico),
+    UNIQUE KEY uq_asignacion_docente_oferta
+        (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico),
     KEY idx_asignacion_docente (idDocente, nrcCurso),
     KEY idx_asignacion_ubicacion_periodo (nivel, grado, seccion, periodoAcademico),
     CONSTRAINT fk_asignacion_docente_curso FOREIGN KEY (idDocente, nrcCurso)
@@ -632,49 +664,32 @@ CREATE TABLE IF NOT EXISTS asignacion_docente (
     )
 ) ENGINE=InnoDB;
 
-DROP PROCEDURE IF EXISTS tc10_generar_ofertas_demo;
-DELIMITER $$
-CREATE PROCEDURE tc10_generar_ofertas_demo()
-BEGIN
-    SET @indice_seccion := 0;
-    WHILE @indice_seccion < 33 DO
-        SET @nivel_oferta := IF(@indice_seccion < 18, 'primaria', 'secundaria');
-        SET @grado_oferta := IF(
-            @indice_seccion < 18,
-            FLOOR(@indice_seccion / 3) + 1,
-            FLOOR((@indice_seccion - 18) / 3) + 1
-        );
-        SET @seccion_oferta := ELT(MOD(@indice_seccion, 3) + 1, 'A', 'B', 'C');
-        SET @indice_curso := 1;
-        WHILE @indice_curso <= 4 DO
-            SET @curso_oferta := 1100 + @indice_curso;
-            SET @cantidad_docentes_curso := IF(@indice_curso <= 2, 5, 4);
-            SET @docente_oferta := @indice_curso
-                + 4 * MOD(@indice_seccion, @cantidad_docentes_curso);
-            INSERT INTO asignacion_docente
-                (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
-            VALUES (
-                @docente_oferta,
-                @curso_oferta,
-                @nivel_oferta,
-                @grado_oferta,
-                @seccion_oferta,
-                '2026-II'
-            );
-            SET @indice_curso := @indice_curso + 1;
-        END WHILE;
-        SET @indice_seccion := @indice_seccion + 1;
-    END WHILE;
-END$$
-DELIMITER ;
-CALL tc10_generar_ofertas_demo();
-DROP PROCEDURE tc10_generar_ofertas_demo;
+ALTER TABLE matricula
+    ADD KEY idx_matricula_asignacion (idAsignacion),
+    ADD CONSTRAINT fk_matricula_asignacion
+        FOREIGN KEY (idAsignacion)
+        REFERENCES asignacion_docente (idAsignacion)
+        ON UPDATE CASCADE ON DELETE RESTRICT;
+
+INSERT INTO asignacion_docente
+    (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
+SELECT d.idDocente, d.nrcCurso, grupos.nivel, grupos.grado,
+       grupos.seccion, '2026-II'
+FROM docente d
+CROSS JOIN (
+    SELECT nivel, grado, seccion
+    FROM alumno
+    GROUP BY nivel, grado, seccion
+) grupos
+WHERE d.estado = 'activo'
+  AND d.nivel = grupos.nivel;
 
 INSERT INTO matricula
-    (idAlumno, nrcCurso, fecha, periodoAcademico, nivel, grado, seccion, estado, modalidad, fechaRegistro)
+    (idAlumno, nrcCurso, idAsignacion, fecha, periodoAcademico, nivel, grado, seccion, estado, modalidad, fechaRegistro)
 SELECT
     a.idAlumno,
     c.nrcCurso,
+    MIN(ad.idAsignacion),
     '2026-08-10',
     '2026-II',
     a.nivel,
@@ -685,7 +700,15 @@ SELECT
     '2026-08-08 09:15:00'
 FROM alumno a
 CROSS JOIN curso c
-WHERE a.idAlumno BETWEEN 1 AND 122;
+INNER JOIN asignacion_docente ad
+    ON ad.nrcCurso = c.nrcCurso
+   AND ad.nivel = a.nivel
+   AND ad.grado = a.grado
+   AND ad.seccion = a.seccion
+   AND ad.periodoAcademico = '2026-II'
+   AND ad.estado = 'activa'
+WHERE a.idAlumno BETWEEN 1 AND 122
+GROUP BY a.idAlumno, c.nrcCurso, a.nivel, a.grado, a.seccion;
 
 UPDATE usuario
 SET debeCambiarContrasena = 0
@@ -727,6 +750,7 @@ INNER JOIN matricula m
    AND YEAR(m.fecha) = YEAR(cal.fecha)
 INNER JOIN asignacion_docente ad
     ON ad.nrcCurso = m.nrcCurso
+   AND ad.idAsignacion = m.idAsignacion
    AND ad.nivel = m.nivel
    AND ad.grado = m.grado
    AND ad.seccion = m.seccion
@@ -737,6 +761,70 @@ SET cal.idDocente = ad.idDocente,
 WHERE cal.idDocente IS NULL
   AND cal.periodoAcademico IS NULL;
 
+-- Completa hasta tres evaluaciones demo por matrícula sin reemplazar notas existentes.
+INSERT INTO calificacion
+    (idAlumno, nrcCurso, tipoEvaluacion, nota, fecha, porcentaje, observacion, estado, idDocente, periodoAcademico)
+WITH notas_existentes AS (
+    SELECT idAlumno, nrcCurso, idDocente, periodoAcademico, COUNT(*) AS cantidad
+    FROM calificacion
+    WHERE periodoAcademico = '2026-II'
+    GROUP BY idAlumno, nrcCurso, idDocente, periodoAcademico
+),
+pares_matriculados AS (
+    SELECT m.idAlumno, m.nrcCurso, m.periodoAcademico, ad.idDocente,
+           COALESCE(ne.cantidad, 0) AS cantidad_existente
+    FROM matricula m
+    INNER JOIN asignacion_docente ad
+        ON ad.nrcCurso = m.nrcCurso
+       AND ad.idAsignacion = m.idAsignacion
+       AND ad.nivel = m.nivel
+       AND ad.grado = m.grado
+       AND ad.seccion = m.seccion
+       AND ad.periodoAcademico = m.periodoAcademico
+       AND ad.estado = 'activa'
+    LEFT JOIN notas_existentes ne
+        ON ne.idAlumno = m.idAlumno
+       AND ne.nrcCurso = m.nrcCurso
+       AND ne.idDocente = ad.idDocente
+       AND ne.periodoAcademico = m.periodoAcademico
+    WHERE m.periodoAcademico = '2026-II'
+      AND m.estado = 'activa'
+),
+tipos_evaluacion AS (
+    SELECT 1 AS numero, 'Evaluacion demo 1' AS tipoEvaluacion
+    UNION ALL SELECT 2, 'Evaluacion demo 2'
+    UNION ALL SELECT 3, 'Evaluacion demo 3'
+),
+candidatas AS (
+    SELECT pm.idAlumno, pm.nrcCurso, pm.periodoAcademico, pm.idDocente,
+           pm.cantidad_existente, te.numero, te.tipoEvaluacion,
+           12 + MOD(pm.idAlumno * 7 + pm.nrcCurso * 3 + te.numero * 5, 9) AS nota,
+           DATE_ADD('2026-09-01', INTERVAL te.numero WEEK) AS fecha,
+           ROW_NUMBER() OVER (
+               PARTITION BY pm.idAlumno, pm.nrcCurso, pm.periodoAcademico
+               ORDER BY te.numero
+           ) AS orden_candidata
+    FROM pares_matriculados pm
+    CROSS JOIN tipos_evaluacion te
+    LEFT JOIN calificacion cal
+        ON cal.idAlumno = pm.idAlumno
+       AND cal.nrcCurso = pm.nrcCurso
+       AND cal.idDocente = pm.idDocente
+       AND cal.periodoAcademico = pm.periodoAcademico
+       AND cal.tipoEvaluacion = te.tipoEvaluacion
+    WHERE cal.idCalificacion IS NULL
+      AND pm.cantidad_existente < 3
+),
+notas_por_insertar AS (
+    SELECT idAlumno, nrcCurso, periodoAcademico, idDocente,
+           tipoEvaluacion, nota, fecha
+    FROM candidatas
+    WHERE orden_candidata <= 3 - cantidad_existente
+)
+SELECT idAlumno, nrcCurso, tipoEvaluacion, nota, fecha, NULL,
+       'Calificacion sintetica de demostracion', 'registrada', idDocente, periodoAcademico
+FROM notas_por_insertar;
+
 UPDATE asistencia att
 INNER JOIN matricula m
     ON m.idAlumno = att.idAlumno
@@ -744,6 +832,7 @@ INNER JOIN matricula m
    AND YEAR(m.fecha) = YEAR(att.fecha)
 INNER JOIN asignacion_docente ad
     ON ad.nrcCurso = m.nrcCurso
+   AND ad.idAsignacion = m.idAsignacion
    AND ad.nivel = m.nivel
    AND ad.grado = m.grado
    AND ad.seccion = m.seccion

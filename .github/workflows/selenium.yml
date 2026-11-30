@@ -17,6 +17,24 @@ jobs:
     env:
       API_PORT: 3001
       SELENIUM_HEADLESS: "1"
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: 3306
+      MYSQL_USER: root
+      MYSQL_PASSWORD: tc10-test-password
+      MYSQL_DATABASE: sistema_academico
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: tc10-test-password
+          MYSQL_DATABASE: sistema_academico
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --password=tc10-test-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Descargar código
         uses: actions/checkout@v5
@@ -64,6 +82,14 @@ jobs:
           npm ci
           python -m pip install -r requirements.txt
 
+      - name: Ejecutar pruebas unitarias del backend
+        run: npm test
+
+      - name: Cargar esquema y datos de prueba
+        env:
+          MYSQL_PWD: tc10-test-password
+        run: mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=root < sistema_academico.sql
+
       - name: Levantar servidor local
         run: |
           node backend/servidor.js > server.log 2>&1 &
@@ -76,6 +102,10 @@ jobs:
           done
           cat server.log
           exit 1
+
+      - name: Verificar conexión a MySQL
+        run: |
+          python -c "import json,urllib.request; status=json.load(urllib.request.urlopen('http://127.0.0.1:3001/api/salud')); assert status.get('mysql') is True, status"
 
       - name: Ejecutar casos Selenium
         run: |

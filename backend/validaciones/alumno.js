@@ -1,3 +1,7 @@
+const {generarCorreoConNombreCompleto} = require('./correo');
+
+const STUDENT_EMAIL_DOMAIN = 'academiadecam.edu.pe';
+
 function cumpleEdadEscolar(fechaNacimiento, nivel, grado, fechaReferencia = new Date()) {
   const [year, month, day] = String(fechaNacimiento || '').split('-').map(Number);
   const birth = new Date(year, month - 1, day);
@@ -67,10 +71,15 @@ function validarAlumno(alumno) {
     };
   }
 
+  const correo = generarCorreoConNombreCompleto(nombre, apellido, STUDENT_EMAIL_DOMAIN);
+  if (!correo) {
+    return {error: 'No se pudo generar un correo institucional válido a partir del nombre del alumno.'};
+  }
+
   return {
     value: {
       ...alumno, nombre, apellido, dni, telefono: telefono || null,
-      fechaNacimiento, apoderadoNombre, apoderadoDni: apoderadoDni || null,
+      correo, fechaNacimiento, apoderadoNombre, apoderadoDni: apoderadoDni || null,
       apoderadoTelefono, nivel, grado, seccion
     }
   };

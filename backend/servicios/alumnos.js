@@ -47,8 +47,18 @@ async function registrarAlumno(pool, alumno) {
         alumno.apoderadoObservaciones || null
       ]
     );
+    await connection.query(
+      `INSERT IGNORE INTO asignacion_docente
+         (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
+       SELECT d.idDocente, d.nrcCurso, ?, ?, ?, aa.periodoAcademico
+       FROM docente d
+       CROSS JOIN anio_academico aa
+       WHERE d.estado = 'activo' AND aa.estado = 'activo'
+         AND d.nivel = ?`,
+      [data.nivel, data.grado, data.seccion, data.nivel]
+    );
     await connection.commit();
-    return { id: result.insertId };
+    return {id: result.insertId, correo: data.correo};
   } catch (error) {
     await connection.rollback();
     if (error.code === 'ER_DUP_ENTRY') {
