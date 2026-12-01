@@ -405,7 +405,7 @@ function renderTasks(){
       ${canSubmit?`<button type="button" class="btn btn-sm btn-primary" onclick="submitTask(${Number(t.id)},this)">Marcar como entregada</button>`:''}</div>`;
   }).join('');
 }
-function filterTasks(f,btn){taskFilter=f;document.querySelectorAll('#tasks-tabs .tab-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderTasks();}
+function filterTasks(f,btn){setTaskFilter(f);document.querySelectorAll('#tasks-tabs .tab-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderTasks();}
 function escapeTaskHtml(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
 function formatTaskDate(value){
   const date=String(value||'').slice(0,10);

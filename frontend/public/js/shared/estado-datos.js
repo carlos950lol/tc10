@@ -21,6 +21,10 @@ function clearPortalState(){
   allStudents=[];allSectionStudents=[];allGrades=[];allTasks=[];allAttendance=[];
   allMatriculas=[];allReclamos=[];allRegistros=[];
 }
+function setCurrentRole(role){currentRole=role;}
+function setCurrentUser(user){CU=user;}
+function setGrades(grades){allGrades=grades;}
+function setTaskFilter(filter){taskFilter=filter;}
 async function loadDataStore(){
   const storageKey=userDataKey();
   localStorage.removeItem(DATA_KEY);

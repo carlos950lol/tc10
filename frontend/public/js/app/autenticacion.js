@@ -3,7 +3,7 @@ function fillLogin(email, role, password){
   document.getElementById('login-pass').value = password;
   selectRole(role);
 }
-function selectRole(r){currentRole=r;document.getElementById('tab-teacher').classList.toggle('active',r==='teacher');document.getElementById('tab-student').classList.toggle('active',r==='student');document.getElementById('tab-jefe').classList.toggle('active',r==='jefe');document.getElementById('tab-registrador').classList.toggle('active',r==='registrador');document.getElementById('login-error').style.display='none';}
+function selectRole(r){setCurrentRole(r);document.getElementById('tab-teacher').classList.toggle('active',r==='teacher');document.getElementById('tab-student').classList.toggle('active',r==='student');document.getElementById('tab-jefe').classList.toggle('active',r==='jefe');document.getElementById('tab-registrador').classList.toggle('active',r==='registrador');document.getElementById('login-error').style.display='none';}
 
 const portalScriptSources=[
   '/js/shared/validaciones-registro.js',
@@ -132,12 +132,12 @@ async function doLogin(){
     }
     const roleLabels={teacher:'Maestro',student:'Alumno',jefe:'Jefe Académico',registrador:'Registrador'};
     const fullName=result.user.name||result.user.email;
-    CU={
+    setCurrentUser({
       id:result.user.id,email:result.user.email,name:fullName,
       initials:fullName.split(/\s+/).map(part=>part[0]||'').join('').slice(0,2).toUpperCase(),
       role:result.user.role,roleLabel:roleLabels[result.user.role]||result.user.role,
       idAlumno:result.user.idAlumno,idDocente:result.user.idDocente
-    };
+    });
   }catch(error){
     console.error('No se pudo establecer la sesión con el servidor.',error);
     err.style.display='block';

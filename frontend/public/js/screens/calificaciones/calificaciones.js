@@ -189,7 +189,7 @@ async function loadGradesAssignment(){
         if(field)student[field]=Number(row.nota);
       }
     });
-    allGrades=Array.from(students.values());
+    setGrades(Array.from(students.values()));
     filterGrades('');
   }catch(error){
     console.error('No se pudieron cargar las calificaciones.',error);
