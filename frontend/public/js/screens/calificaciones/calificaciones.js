@@ -7,27 +7,36 @@ function buildGradesHeader(){
   const isT=CU.role==='teacher';
   document.getElementById('grades-thead').innerHTML=isT
     ?'<tr><th>#</th><th>Alumno</th><th>Sección</th><th>Examen 1</th><th>Examen 2</th><th>Tareas</th><th>Proyecto</th><th>Promedio</th><th>Estado</th><th></th></tr>'
-    :'<tr><th>Materia</th><th>Maestro</th><th>Examen 1</th><th>Examen 2</th><th>Tareas</th><th>Proyecto</th><th>Promedio</th><th>Estado</th></tr>';
+    :'<tr><th>Materia</th><th>Periodo</th><th>Evaluación</th><th>Nota</th><th>Fecha</th></tr>';
 }
 function filterGrades(q){
   const search=(q||document.getElementById('grades-search').value).toLowerCase();
   const gf=document.getElementById('grades-section-filter').value;
   const sf=document.getElementById('grades-status-filter').value;
-  const f=allGrades.filter(s=>{const avg=CU.role==='teacher'?(s.avgSaved==null?null:Number(s.avgSaved)):calcAvg(s);const st=getStatus(avg).toLowerCase().replace(' ','');return(!search||s.name.toLowerCase().includes(search))&&(!gf||s.sectionCode===gf)&&(!sf||st.includes(sf));});
+  const f=allGrades.filter(s=>{
+    const avg=s.avgSaved==null?null:Number(s.avgSaved);
+    const status=getStatus(avg).toLowerCase().replace(/\s/g,'');
+    const statusAliases={regular:['regular','aprobado'],riesgo:['enriesgo','desaprobado']};
+    const matchesStatus=!sf||(statusAliases[sf]||[sf]).includes(status);
+    const searchable=`${s.name||s.subject||''} ${s.evaluation||''}`.toLowerCase();
+    return(!search||searchable.includes(search))&&(!gf||s.sectionCode===gf)&&matchesStatus;
+  });
   renderGrades(f);
 }
 function av(s){return'<div style="width:26px;height:26px;border-radius:50%;background:var(--accent-light);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--accent)">'+s+'</div>';}
+function escapeGradeHtml(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
 function renderGrades(data){
-  const isT=CU.role==='teacher';const tb=document.getElementById('grades-tbody');const cols=isT?9:8;
+  const isT=CU.role==='teacher';const tb=document.getElementById('grades-tbody');const cols=isT?10:5;
   if(!data.length){tb.innerHTML='<tr><td colspan="'+cols+'"><div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><h3>Sin datos</h3><p>Ajusta los filtros o registra datos.</p></div></td></tr>';return;}
   if(isT){
     tb.innerHTML=data.map((s,i)=>{const avg=s.avgSaved==null?null:Number(s.avgSaved);const avgS=avg!=null?avg.toString():'—';
       return '<tr><td>'+(i+1)+'</td><td><div style="display:flex;align-items:center;gap:8px">'+av(s.initials)+'<span class="td-bold">'+s.name+'</span></div></td><td><span class="badge b-gray">'+s.section+'</span></td><td><input class="grade-input" aria-label="Examen 1 de '+s.name+'" value="'+(s.e1!=null?s.e1:'')+'" type="number" min="0" max="20" step="0.5" onchange="updGrade('+s.id+',\'e1\',this.value)"></td><td><input class="grade-input" aria-label="Examen 2 de '+s.name+'" value="'+(s.e2!=null?s.e2:'')+'" type="number" min="0" max="20" step="0.5" onchange="updGrade('+s.id+',\'e2\',this.value)"></td><td><input class="grade-input" aria-label="Tareas de '+s.name+'" value="'+(s.tarea!=null?s.tarea:'')+'" type="number" min="0" max="20" step="0.5" onchange="updGrade('+s.id+',\'tarea\',this.value)"></td><td><input class="grade-input" aria-label="Proyecto de '+s.name+'" value="'+(s.proyecto!=null?s.proyecto:'')+'" type="number" min="0" max="20" step="0.5" onchange="updGrade('+s.id+',\'proyecto\',this.value)"></td><td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill '+getBar(avg)+'" style="width:'+(avg?avg*5:0)+'%"></div></div><span class="td-bold">'+avgS+'</span></div></td><td><span class="badge '+getBadge(avg)+'">'+getStatus(avg)+'</span></td><td><button class=\"btn btn-sm\" onclick=\"openEditGrade('+s.id+')\" title=\"Modificar notas\" aria-label=\"Modificar notas de '+s.name+'\" style=\"padding:5px 8px\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z\"/></svg></button></td></tr>';
     }).join('');
   } else {
-    function dv(v){return v!=null&&v!==''?'<span class="gv">'+v+'</span>':'<span class="gv gv-dash">—</span>';}
-    tb.innerHTML=data.map(s=>{const avg=calcAvg(s);const avgS=avg!=null?avg.toString():'—';
-      return '<tr><td class="td-bold">'+(s.subject||s.name)+'</td><td style="color:var(--muted);font-size:12px">'+(s.teacher||'Docente asignado')+'</td><td>'+dv(s.e1)+'</td><td>'+dv(s.e2)+'</td><td>'+dv(s.tarea)+'</td><td>'+dv(s.proyecto)+'</td><td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill '+getBar(avg)+'" style="width:'+(avg?avg*5:0)+'%"></div></div><span class="td-bold">'+avgS+'</span></div></td><td><span class="badge '+getBadge(avg)+'">'+getStatus(avg)+'</span></td></tr>';
+    tb.innerHTML=data.map(s=>{
+      const date=String(s.date||'').slice(0,10);
+      const formattedDate=/^\d{4}-\d{2}-\d{2}$/.test(date)?`${date.slice(8,10)}/${date.slice(5,7)}/${date.slice(0,4)}`:'—';
+      return `<tr><td class="td-bold">${escapeGradeHtml(s.subject||'')}</td><td>${escapeGradeHtml(s.period||'—')}</td><td>${escapeGradeHtml(s.evaluation||'—')}</td><td><span class="gv">${escapeGradeHtml(s.grade??'—')}</span></td><td>${formattedDate}</td></tr>`;
     }).join('');
   }
 }

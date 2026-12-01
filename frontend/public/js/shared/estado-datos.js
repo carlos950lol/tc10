@@ -1,18 +1,26 @@
-let CU=null,currentRole='teacher',allStudents=[],allGrades=[],allTasks=[],taskFilter='all',allMatriculas=[],allReclamos=[],allRegistros=[],dashboardStats={},academicAssignments=[];
+let CU=null,currentRole='teacher',allStudents=[],allSectionStudents=[],allGrades=[],allTasks=[],allAttendance=[],taskFilter='all',allMatriculas=[],allReclamos=[],allRegistros=[],dashboardStats={},academicAssignments=[];
 let currentAssignmentId='';
 
 const DATA_KEY='academia_decam_data_v2';
+function userDataKey(){
+  if(!CU||!CU.role||!CU.id)throw new Error('No hay una cuenta activa para cargar sus datos.');
+  return `${DATA_KEY}_${CU.role}_${CU.id}`;
+}
 const DATA_COLLECTIONS={
   allStudents:{get:()=>allStudents,set:value=>allStudents=value},
+  allSectionStudents:{get:()=>allSectionStudents,set:value=>allSectionStudents=value},
   allGrades:{get:()=>allGrades,set:value=>allGrades=value},
   allTasks:{get:()=>allTasks,set:value=>allTasks=value},
+  allAttendance:{get:()=>allAttendance,set:value=>allAttendance=value},
   allMatriculas:{get:()=>allMatriculas,set:value=>allMatriculas=value},
   allReclamos:{get:()=>allReclamos,set:value=>allReclamos=value},
   allRegistros:{get:()=>allRegistros,set:value=>allRegistros=value}
 };
 async function loadDataStore(){
+  const storageKey=userDataKey();
+  localStorage.removeItem(DATA_KEY);
   try{
-    const stored=JSON.parse(localStorage.getItem(DATA_KEY)||'{}');
+    const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');
     Object.entries(DATA_COLLECTIONS).forEach(([key,accessors])=>{
       if(Array.isArray(stored[key]))accessors.set(stored[key]);
     });
@@ -22,27 +30,41 @@ async function loadDataStore(){
     if(!response.ok)throw new Error('Respuesta API '+response.status);
     const data=await response.json();
     allStudents=(data.students||[]).map(student=>({...student,section:student.section||'Sin sección'}));
+    allSectionStudents=data.companeros||[];
     allGrades=CU&&CU.role==='student'?(data.gradesStudent||[]):(data.gradesTeacher||[]);
     allTasks=(data.tasks||[]).map(t=>({
-      id:t.idTarea,title:t.titulo,subject:t.materia||'General',type:t.tipo||'Tarea',
-      dueDate:t.fechaEntrega,status:t.estado==='atrasada'?'late':t.estado==='entregada'?'done':'pending',color:t.color
+      id:t.idTarea,title:t.titulo,description:t.descripcion||'',subject:t.materia||'General',type:t.tipo||'Tarea',
+      dueDate:t.fechaEntrega,status:(t.estadoAlumno||t.estado)==='atrasada'?'late':(t.estadoAlumno||t.estado)==='entregada'?'done':'pending',
+      submittedAt:t.fechaEntregaReal,period:t.periodoAcademico,level:t.nivel,grade:t.grado,section:t.seccion,
+      gradeCode:`${t.nivel||''}:${t.grado||''}`,
+      sectionCode:`${t.nivel||''}:${t.grado||''}:${t.seccion||''}`,color:t.color
     }));
+    allAttendance=data.asistencias||[];
     allMatriculas=(data.matriculas||[]).map(m=>({id:m.idMatricula,alumnoId:m.idAlumno,nro:'MAT-'+String(m.idMatricula).padStart(4,'0'),nombre:m.nombreAlumno,seccion:formatAcademicSection(m.nivel,m.grado,m.seccion),nivel:m.nivel,grado:m.grado,seccionLetra:m.seccion,curso:m.nombreCurso,docente:m.nombreDocente,idAsignacion:m.idAsignacion,nrcCurso:m.nrcCurso,anio:m.periodoAcademico,fecha:m.fecha,estado:m.estado}));
-    allReclamos=(data.reclamos||[]).map(r=>({id:r.idReclamo,asunto:r.motivo,tipo:'academico',prioridad:r.prioridad||'normal',desc:r.descripcion||'',autor:r.nombreAlumno,fecha:r.fecha,estado:r.estado==='en_revision'?'revision':r.estado}));
-    const registrosRemotos=[...(data.alumnos||[]).map(a=>({id:'alumno-'+a.idAlumno,nombre:`${a.nombre} ${a.apellido}`.trim(),nombres:a.nombre||'',apellido:a.apellido||'',tipo:'alumno',dni:a.dni,email:a.correo||'',tel:a.telefono||'',fechanac:a.fechaNacimientoFormulario||a.fechaNacimiento||'',sexo:({masculino:'M',femenino:'F'}[String(a.sexo||'').trim().toLowerCase()]||a.sexo||''),nivel:a.nivel||'',grado:a.grado||'',seccion:a.seccion||'',procedencia:a.procedencia||'',direccion:a.direccion||'',apoderado:a.apoderadoNombre||'',apoDni:a.apoderadoDni||'',apoTel:a.apoderadoTelefono||'',apoEmail:a.apoderadoCorreo||'',obs:a.apoderadoObservaciones||'',fecha:'Base de datos'})),...(data.docentes||[]).map(d=>({id:'docente-'+d.idDocente,nombre:`${d.nombre} ${d.apellido}`.trim(),tipo:'docente',email:d.correo||'',tel:d.telefono||'',fecha:'Base de datos'}))];
+    allReclamos=(data.reclamos||[]).map(r=>({
+      id:r.idReclamo,asunto:r.motivo,tipo:r.tipo||'otro',prioridad:r.prioridad||'normal',
+      desc:r.descripcion||'',autor:r.nombreAlumno,fecha:r.fecha,
+      estado:r.estado==='en_revision'?'revision':(['atendido','resuelto'].includes(r.estado)?'resuelto':r.estado)
+    }));
+    const registrosRemotos=[...(data.alumnos||[]).map(a=>({id:'alumno-'+a.idAlumno,nombre:`${a.nombre} ${a.apellido}`.trim(),nombres:a.nombre||'',apellido:a.apellido||'',tipo:'alumno',dni:a.dni,email:a.correo||'',tel:a.telefono||'',fechanac:a.fechaNacimientoFormulario||a.fechaNacimiento||'',sexo:({masculino:'M',femenino:'F'}[String(a.sexo||'').trim().toLowerCase()]||a.sexo||''),nivel:a.nivel||'',grado:a.grado||'',seccion:a.seccion||'',procedencia:a.procedencia||'',direccion:a.direccion||'',apoderado:a.apoderadoNombre||'',apoDni:a.apoderadoDni||'',apoTel:a.apoderadoTelefono||'',apoEmail:a.apoderadoCorreo||'',obs:a.apoderadoObservaciones||'',fecha:'Base de datos'})),...(data.docentes||[]).map(d=>({id:'docente-'+d.idDocente,nombre:`${d.nombre} ${d.apellido}`.trim(),tipo:'docente',dni:d.dni||'',email:d.correo||'',tel:d.telefono||'',fecha:'Base de datos'})),...(data.registradores||[]).map(user=>({id:'usuario-'+user.idUsuario,nombre:user.nombre||'',tipo:'registrador',dni:user.dni||'',email:user.correo||'',tel:user.telefono||'',fecha:'Base de datos'}))];
     allRegistros=registrosRemotos;
     dashboardStats=data.stats||{};
-    localStorage.setItem(DATA_KEY,JSON.stringify({allStudents,allGrades,allTasks,allMatriculas,allReclamos,allRegistros}));
+    localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(
+      Object.entries(DATA_COLLECTIONS).map(([key,accessors])=>[key,accessors.get()])
+    )));
   }catch(error){console.warn('No se pudo cargar MySQL; se usa la copia local.',error);}
   updateDataStatus();
 }
 function saveDataStore(){
+  const storageKey=userDataKey();
   const payload=Object.fromEntries(
     Object.entries(DATA_COLLECTIONS).map(([key,accessors])=>[key,accessors.get()])
   );
-  localStorage.setItem(DATA_KEY,JSON.stringify(payload));
+  localStorage.setItem(storageKey,JSON.stringify(payload));
   updateDataStatus();
-  if(CFG.apiUrl) syncDataWithApi(payload);
+}
+function clearCachedDataForCurrentUser(){
+  if(CU&&CU.role&&CU.id)localStorage.removeItem(userDataKey());
 }
 async function guardarAlumnoEnServidor(registro){
   let response;
@@ -76,7 +98,8 @@ async function guardarAlumnoEnServidor(registro){
   if(response.status===409&&/dni/i.test(result.error||''))throw new Error('DNI ya existente.');
   if(response.status===409||response.status===400)throw new Error(result.error||'No se pudo validar el registro.');
   if(!response.ok)throw new Error(result.error||`No se pudo guardar el alumno (HTTP ${response.status}).`);
-  return {almacenamiento:'mysql',id:result.id,correo:result.correo};
+  if(!result.contrasenaTemporal)throw new Error('El alumno se registró, pero no se recibió su contraseña temporal. Contacta al administrador antes de cerrar esta pantalla.');
+  return {almacenamiento:'mysql',id:result.id,correo:result.correo,contrasenaTemporal:result.contrasenaTemporal};
 }
 async function guardarPersonalEnServidor(registro){
   let response;
@@ -87,6 +110,7 @@ async function guardarPersonalEnServidor(registro){
       body:JSON.stringify({
         nombre:registro.nombres,
         apellido:registro.apellido,
+        dni:registro.dni,
         telefono:registro.tel,
         rol:registro.tipo==='docente'?'teacher':registro.tipo,
         nivel:registro.nivelDocente,
@@ -98,6 +122,7 @@ async function guardarPersonalEnServidor(registro){
   }
   const result=await response.json();
   if(!response.ok)throw new Error(result.error||`No se pudo registrar el personal (HTTP ${response.status}).`);
+  if(!result.contrasenaTemporal)throw new Error('El personal se registró, pero no se recibió su contraseña temporal. Contacta al administrador antes de cerrar esta pantalla.');
   return result;
 }
 async function loadAcademicAssignments(){
@@ -122,11 +147,8 @@ function updateDataStatus(){
   if(!status||!label)return;
   const connected=status.dataset.connected==='true';
   status.classList.toggle('api',connected);
-  label.textContent=connected?'MySQL local conectado':'Datos locales';
-  status.title=connected?'Dashboard conectado a '+CFG.apiUrl:'El dashboard funciona en modo local. Inicia el servidor Node y MySQL para conectar la base de datos.';
-}
-async function syncDataWithApi(payload){
-  try{await fetch(CFG.apiUrl+'/api/salud');}catch(error){console.warn('MySQL local no esta disponible; se conserva la copia local.',error);}
+  label.textContent=connected?'MySQL local conectado':'Solo caché local';
+  status.title=connected?'Dashboard conectado a '+CFG.apiUrl:'Sin conexión: se muestran datos locales almacenados, que pueden estar desactualizados. Los cambios requieren conexión con MySQL.';
 }
 async function checkApiConnection(){
   const status=document.getElementById('data-status');

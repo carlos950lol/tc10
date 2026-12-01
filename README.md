@@ -29,6 +29,8 @@ Abre `http://localhost:3001`. En otra terminal, ejecuta las pruebas:
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+La pantalla inicial carga solo el acceso y la estructura del portal; las pantallas, modales, hoja de estilos general y módulos académicos se descargan después de iniciar sesión. Los estilos esenciales del acceso se incluyen en el HTML. El servidor negocia Brotli o gzip para HTML, CSS y JavaScript, y las imágenes de acceso usan versiones redimensionadas.
+
 Para seleccionar Microsoft Edge:
 
 ```powershell
@@ -54,9 +56,13 @@ Para cada matricula activa de `2026-II`, el SQL conserva las notas existentes y 
 
 Para actualizar una base existente sin reiniciarla, ejecuta una sola vez `migrations/2026-11-29-teacher-enrollment-choice.sql` antes de desplegar el código nuevo. La migración conserva matrículas, notas y promedios, agrega una segunda opción docente por oferta existente y no debe ejecutarse más de una vez.
 
+Para registrar DNI y teléfono del personal, permitir apoderados compartidos entre alumnos y guardar el tipo de reclamo en una base existente, detén el API y ejecuta una sola vez `migrations/2026-12-01-personal-and-claims.sql`. Las instalaciones nuevas ya incluyen estos cambios en `sistema_academico.sql`.
+
+Para activar las entregas por alumno en una base existente, después de las migraciones académicas, detén el API y ejecuta una sola vez `migrations/2026-12-01-task-submissions.sql` con tu cliente MySQL. La migración asocia las tareas actuales a sus ofertas, crea el registro individual de entregas y conserva los datos existentes. El alumno registra la entrega con un botón; esta versión no adjunta archivos. En instalaciones nuevas, `sistema_academico.sql` ya crea las tablas y relaciones necesarias.
+
 En una base que ya tiene aplicada esa migración, detén el API y ejecuta una sola vez `node --env-file=.env migrations/2026-11-29-teacher-levels.js`. La migración clasifica los 18 docentes actuales como Primaria, crea 18 perfiles de Secundaria para los mismos cursos, transfiere a esos perfiles las ofertas e historiales de secundaria y completa los campos faltantes de los 26 registros Selenium identificados. Conserva los totales de matrículas, notas, asistencias y promedios, no elimina registros y aborta si la base no coincide con los datos esperados. Después, configura `PERSONAL_DEFAULT_PASSWORD` en `.env` y ejecuta una sola vez `node --env-file=.env migrations/2026-11-29-secondary-teacher-accounts.js` para completar sus datos ficticios y crear las cuentas con cambio de contraseña obligatorio.
 
-Las cuentas nuevas de personal usan el valor local de `PERSONAL_DEFAULT_PASSWORD` y deben cambiarlo al iniciar sesión. Mantén ese valor privado en `.env` y no lo guardes en el repositorio. Los correos de alumnos y docentes se forman con el nombre completo normalizado, separando nombres y apellidos con puntos, seguido del dominio correspondiente: `@academiadecam.edu.pe` para alumnos y `@acadecam.edu.pe` para docentes. Las cuatro cuentas de acceso demo originales conservan sus correos de prueba.
+Las altas nuevas de alumnos y personal generan una contraseña temporal aleatoria, que se muestra una sola vez al registrador y debe entregarse al usuario; se exige cambiarla en el primer inicio de sesión. El valor `PERSONAL_DEFAULT_PASSWORD` sigue siendo requerido solo por la migración de cuentas históricas de docentes descrita arriba. Los periodos académicos nuevos requieren una fecha de inicio, que sirve como referencia para validar la edad al matricular; la fecha de fin es opcional. Los correos de alumnos y docentes se forman con el nombre completo normalizado, separando nombres y apellidos con puntos, seguido del dominio correspondiente: `@academiadecam.edu.pe` para alumnos y `@acadecam.edu.pe` para docentes. Las cuatro cuentas de acceso demo originales conservan sus correos de prueba.
 
 ## Pruebas de carga con JMeter
 
@@ -76,7 +82,7 @@ Los valores `threads`, `rampUp` y `loops` tambien se pueden cambiar en la linea 
 
 El workflow `.github/workflows/kiwi-tcms.yml` importa a Kiwi TCMS el reporte JUnit que produce el workflow Selenium, sin volver a ejecutar las pruebas. Se ejecuta al terminar Selenium para un push a `main`; los pull requests no se importan porque su artefacto no debe procesarse con credenciales privilegiadas. Configura la variable `KIWI_TCMS_URL` (endpoint HTTPS terminado en `/xml-rpc/`) y los secrets `KIWI_TCMS_USERNAME` y `KIWI_TCMS_PASSWORD` en GitHub. Si faltan credenciales o el reporte, el workflow lo indica y omite la importacion; el reporte Selenium sigue descargable como artefacto.
 
-El registro de alumnos valida nombres, apellidos y DNI de 8 digitos en el navegador y en la API. El correo se genera con el nombre completo normalizado y el dominio `academiadecam.edu.pe`; no se acepta un correo manual enviado por el cliente. La tabla `alumno` aplica restricciones unicas al DNI y al correo, y la API convierte duplicados en respuestas HTTP 409. Con MySQL desconectado, los registros quedan guardados en el almacenamiento local del navegador y se conservan al actualizar o volver a iniciar sesion.
+El registro de alumnos valida nombres, apellidos y DNI de 8 digitos en el navegador y en la API. El correo se genera con el nombre completo normalizado y el dominio `academiadecam.edu.pe`; no se acepta un correo manual enviado por el cliente. La tabla `alumno` aplica restricciones unicas al DNI y al correo, y la API convierte duplicados en respuestas HTTP 409. El almacenamiento local conserva una copia por cuenta para mostrar datos ya cargados, pero no reemplaza MySQL: sin conexión, los registros nuevos no se guardan y la consulta de datos puede estar desactualizada.
 
 En el módulo de registro, el jefe académico puede crear alumnos, profesores y registradores; el registrador puede crear alumnos y profesores, pero no otros registradores. Para registrar profesores, el registrador consulta cursos y periodos en modo de solo lectura.
 

@@ -11,6 +11,8 @@ async function listarAsignaciones(pool, session) {
      INNER JOIN docente d
        ON d.idDocente = ad.idDocente AND d.nivel = ad.nivel
      WHERE ad.estado = 'activa'
+       AND c.estado = 'activo'
+       AND d.estado = 'activo'
        AND (? = 'jefe' OR ad.idDocente = ?)
      ORDER BY ad.periodoAcademico DESC, ad.nivel, ad.grado, ad.seccion, c.nombreCurso`,
     [session.role, session.idDocente || 0]
@@ -337,12 +339,10 @@ async function registrarMatricula(pool, data, options = {}) {
         return {status: 400, error: 'Tu nivel, grado o sección no están configurados correctamente.'};
       }
     }
-    if (!cumpleEdadEscolar(students[0].fechaNacimiento, nivel, grado)) {
-      await connection.rollback();
-      return {status: 400, error: 'La edad del alumno no corresponde al nivel y grado seleccionados.'};
-    }
     const [periods] = await connection.query(
-      `SELECT periodoAcademico FROM anio_academico
+      `SELECT periodoAcademico, estado,
+              DATE_FORMAT(fechaInicio, '%Y-%m-%d') AS fechaInicio
+       FROM anio_academico
        WHERE periodoAcademico = ?${isSelfEnrollment ? " AND estado = 'activo'" : ''}`,
       [period]
     );
@@ -351,6 +351,34 @@ async function registrarMatricula(pool, data, options = {}) {
       return {status: 400, error: isSelfEnrollment
         ? 'El periodo académico no está activo para matrícula.'
         : 'El periodo académico seleccionado no está registrado.'};
+    }
+    const academicStart = periods[0].fechaInicio;
+    if (!academicStart) {
+      await connection.rollback();
+      return {status: 400, error: 'Configura la fecha de inicio del periodo antes de matricular alumnos.'};
+    }
+    if (!cumpleEdadEscolar(
+      students[0].fechaNacimiento,
+      nivel,
+      grado,
+      new Date(`${academicStart}T00:00:00`)
+    )) {
+      await connection.rollback();
+      return {status: 400, error: 'La edad del alumno no corresponde al nivel y grado al inicio del periodo.'};
+    }
+    const [existingPeriodEnrollments] = await connection.query(
+      `SELECT nivel, grado, seccion FROM matricula
+       WHERE idAlumno = ? AND periodoAcademico = ? AND estado = 'activa'
+       FOR UPDATE`,
+      [studentId, period]
+    );
+    if (existingPeriodEnrollments.some(enrollment =>
+      enrollment.nivel !== nivel ||
+      Number(enrollment.grado) !== grado ||
+      enrollment.seccion !== seccion
+    )) {
+      await connection.rollback();
+      return {status: 409, error: 'El alumno ya tiene matrículas activas en otra sección para este periodo.'};
     }
     const courseMarks = courseIds.map(() => '?').join(', ');
     const [registeredCourses] = await connection.query(
@@ -367,9 +395,13 @@ async function registrarMatricula(pool, data, options = {}) {
          AND nivel = ? AND grado = ? AND seccion = ?
          AND periodoAcademico = ? AND estado = 'activa'
          AND EXISTS (
+           SELECT 1 FROM curso c
+           WHERE c.nrcCurso = asignacion_docente.nrcCurso AND c.estado = 'activo'
+         )
+         AND EXISTS (
            SELECT 1 FROM docente d
            WHERE d.idDocente = asignacion_docente.idDocente
-             AND d.nivel = asignacion_docente.nivel
+             AND d.nivel = asignacion_docente.nivel AND d.estado = 'activo'
          )`,
       [...courseIds, nivel, grado, seccion, period]
     );
@@ -384,7 +416,21 @@ async function registrarMatricula(pool, data, options = {}) {
       return {status: 400, error: 'Uno o más docentes no están asignados a ese curso, sección y periodo.'};
     }
 
-    if (!isSelfEnrollment) {
+    const [previousEnrollments] = await connection.query(
+      `SELECT idMatricula, nrcCurso, estado FROM matricula
+       WHERE idAlumno = ? AND periodoAcademico = ? AND nrcCurso IN (${courseMarks})
+       FOR UPDATE`,
+      [studentId, period, ...courseIds]
+    );
+    const previousByCourse = new Map(
+      previousEnrollments.map(enrollment => [Number(enrollment.nrcCurso), enrollment])
+    );
+    if (courseIds.some(courseId => previousByCourse.get(courseId)?.estado === 'activa')) {
+      await connection.rollback();
+      return {status: 409, error: 'El alumno ya tiene matrícula activa en uno de los cursos seleccionados.'};
+    }
+
+    if (!isSelfEnrollment && periods[0].estado === 'activo') {
       await connection.query(
         'UPDATE alumno SET nivel = ?, grado = ?, seccion = ? WHERE idAlumno = ?',
         [nivel, grado, seccion, studentId]
@@ -395,21 +441,38 @@ async function registrarMatricula(pool, data, options = {}) {
       const selectedOffering = availableCourses.find(
         offer => Number(offer.idAsignacion) === course.idAsignacion
       );
-      const [result] = await connection.query(
-        `INSERT INTO matricula
-           (idAlumno, nrcCurso, idAsignacion, fecha, periodoAcademico, nivel, grado, seccion, estado, modalidad)
-         VALUES (?, ?, ?, CURRENT_DATE(), ?, ?, ?, ?, 'activa', ?)`,
-        [studentId, course.nrcCurso, course.idAsignacion, period, nivel, grado, seccion, modality]
-      );
+      const previous = previousByCourse.get(course.nrcCurso);
+      let enrollmentId;
+      if (previous) {
+        await connection.query(
+          `UPDATE matricula
+           SET idAsignacion = ?, fecha = CURRENT_DATE(), nivel = ?, grado = ?,
+               seccion = ?, estado = 'activa', modalidad = ?
+           WHERE idMatricula = ? AND estado = 'retirada'`,
+          [course.idAsignacion, nivel, grado, seccion, modality, previous.idMatricula]
+        );
+        enrollmentId = Number(previous.idMatricula);
+      } else {
+        const [result] = await connection.query(
+          `INSERT INTO matricula
+             (idAlumno, nrcCurso, idAsignacion, fecha, periodoAcademico, nivel, grado, seccion, estado, modalidad)
+           VALUES (?, ?, ?, CURRENT_DATE(), ?, ?, ?, ?, 'activa', ?)`,
+          [studentId, course.nrcCurso, course.idAsignacion, period, nivel, grado, seccion, modality]
+        );
+        enrollmentId = result.insertId;
+      }
       enrollments.push({
-        id: result.insertId, idAlumno: studentId, nrcCurso: course.nrcCurso,
+        id: enrollmentId, idAlumno: studentId, nrcCurso: course.nrcCurso,
         idAsignacion: course.idAsignacion,
         idDocente: Number(selectedOffering.idDocente),
         nivel, grado, seccion, periodoAcademico: period
       });
     }
     await connection.commit();
-    return {matriculas: enrollments};
+    return {
+      matriculas: enrollments,
+      ubicacionAlumnoActualizada: !isSelfEnrollment && periods[0].estado === 'activo'
+    };
   } catch (error) {
     await connection.rollback();
     if (error.code === 'ER_DUP_ENTRY') {

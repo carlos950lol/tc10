@@ -39,11 +39,16 @@ test('genera ofertas docentes del grupo del alumno en todos los periodos activos
       seccion:'A',
       apoderadoNombre:'Apoderado Prueba',
       apoderadoTelefono:'999999999'
-    }
+    },
+    {passwordHash:'scrypt$test'}
   );
   const offerInsert=statements.find(item=>item.sql.startsWith('INSERT IGNORE INTO asignacion_docente'));
+  const accountInsert=statements.find(item=>item.sql.startsWith('INSERT INTO usuario'));
   assert.equal(committed,true);
   assert.equal(result.id,42);
+  assert.ok(accountInsert);
+  assert.deepEqual(accountInsert.values.slice(1),['scrypt$test','Alumno Prueba',42,'12345678']);
+  assert.deepEqual(statements[0].values,['12345678','12345678','12345678']);
   assert.deepEqual(offerInsert.values,['primaria',1,'A','primaria']);
   assert.match(offerInsert.sql,/aa\.estado = 'activo'/);
   assert.match(offerInsert.sql,/d\.nivel = \?/);

@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise');
+const {calcularEstadoEntrega} = require('./servicios/tareas');
 const pool = mysql.createPool({
   host: process.env.MYSQL_HOST || '127.0.0.1',
   port: Number(process.env.MYSQL_PORT || 3306),
@@ -35,7 +36,7 @@ async function obtenerDatosDashboard(session = {}) {
       apo.correo AS apoderadoCorreo,
       apo.observaciones AS apoderadoObservaciones,
       COALESCE(cal.promedio, 0) AS promedio,
-      COALESCE(asi.asistencia, 100) AS asistencia
+      COALESCE(asi.asistencia, 0) AS asistencia
     FROM alumno a
     LEFT JOIN apoderado apo ON apo.idAlumno = a.idAlumno
     LEFT JOIN (
@@ -50,6 +51,14 @@ async function obtenerDatosDashboard(session = {}) {
     ORDER BY a.idAlumno
   `);
   const [docentesRows] = await pool.query('SELECT * FROM docente ORDER BY idDocente');
+  const [registradoresRows] = session.role === 'jefe'
+    ? await pool.query(
+      `      SELECT idUsuario, correo, nombre, dni, telefono
+       FROM usuario
+       WHERE rol = 'registrador'
+       ORDER BY idUsuario`
+    )
+    : [[]];
   const [calificacionesRows] = await pool.query(`
     SELECT cal.*, a.nombre, a.apellido, c.nombreCurso
     FROM calificacion cal
@@ -78,6 +87,7 @@ async function obtenerDatosDashboard(session = {}) {
   let asistencias = asistenciasRows;
   let matriculas = matriculasRows;
   let reclamos = reclamosRows;
+  let companeros = [];
   let teacherAssignments = [];
   if (session.role === 'teacher') {
     const [assignments] = await pool.query(
@@ -129,21 +139,86 @@ async function obtenerDatosDashboard(session = {}) {
   } else if (session.role === 'student') {
     const studentId = Number(session.idAlumno);
     alumnos = alumnosRows.filter(student => student.idAlumno === studentId);
+    const profile = alumnos[0];
+    if (profile) {
+      companeros = alumnosRows
+        .filter(student =>
+          mismaUbicacion(student, profile) && (!student.estado || student.estado === 'activo')
+        )
+        .map(({idAlumno, nombre, apellido, nivel, grado, seccion}) =>
+          ({idAlumno, nombre, apellido, nivel, grado, seccion})
+        );
+    }
     docentes = [];
     matriculas = matriculasRows.filter(enrollment => enrollment.idAlumno === studentId);
     calificaciones = calificacionesRows.filter(grade => grade.idAlumno === studentId);
     asistencias = asistenciasRows.filter(record => record.idAlumno === studentId);
     reclamos = reclamosRows.filter(record => record.idAlumno === studentId);
   } else if (session.role === 'registrador') {
-    docentes = [];
+    docentes = docentesRows;
     calificaciones = [];
     asistencias = [];
     matriculas = [];
     reclamos = [];
   }
   let tareas = [];
-  try { [tareas] = await pool.query('SELECT * FROM tarea ORDER BY fechaEntrega, idTarea'); } catch (error) {
-    if (!['ER_NO_SUCH_TABLE', 'ER_BAD_TABLE_ERROR'].includes(error.code)) throw error;
+  if (session.role === 'teacher') {
+    [tareas] = await pool.query(
+      `SELECT t.*, DATE_FORMAT(t.fechaEntrega, '%Y-%m-%d') AS fechaLimite,
+              DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS fechaActual,
+              ad.periodoAcademico, ad.nivel, ad.grado, ad.seccion,
+              c.nombreCurso AS materia, 'pendiente' AS estadoAlumno
+       FROM tarea t
+       INNER JOIN asignacion_docente ad ON ad.idAsignacion = t.idAsignacion
+       INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
+       WHERE ad.idDocente = ? AND ad.estado = 'activa'
+       ORDER BY t.fechaEntrega, t.idTarea`,
+      [session.idDocente]
+    );
+  } else if (session.role === 'student') {
+    [tareas] = await pool.query(
+      `SELECT t.*, DATE_FORMAT(t.fechaEntrega, '%Y-%m-%d') AS fechaLimite,
+              DATE_FORMAT(et.fechaEntregaReal, '%Y-%m-%d') AS fechaEntregaRealDia,
+              DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS fechaActual,
+              ad.periodoAcademico, ad.nivel, ad.grado, ad.seccion,
+              c.nombreCurso AS materia, et.fechaEntregaReal
+       FROM matricula m
+       INNER JOIN asignacion_docente ad
+         ON ad.idAsignacion = m.idAsignacion AND ad.estado = 'activa'
+       INNER JOIN tarea t ON t.idAsignacion = ad.idAsignacion
+       INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
+       LEFT JOIN entrega_tarea et
+         ON et.idTarea = t.idTarea AND et.idAlumno = m.idAlumno
+       WHERE m.idAlumno = ? AND m.estado = 'activa'
+       ORDER BY t.fechaEntrega, t.idTarea`,
+      [session.idAlumno]
+    );
+    tareas = tareas.map(tarea => ({
+      ...tarea,
+      estadoAlumno: calcularEstadoEntrega({
+        fechaLimite: tarea.fechaLimite,
+        fechaEntregaReal: tarea.fechaEntregaRealDia,
+        fechaActual: tarea.fechaActual
+      })
+    }));
+  }
+
+  let taskCountsByStudent = new Map();
+  if (session.role === 'teacher') {
+    const [taskCounts] = await pool.query(
+      `SELECT m.idAlumno, COUNT(*) AS pendientes
+       FROM matricula m
+       INNER JOIN asignacion_docente ad
+         ON ad.idAsignacion = m.idAsignacion AND ad.estado = 'activa'
+       INNER JOIN tarea t ON t.idAsignacion = ad.idAsignacion
+       LEFT JOIN entrega_tarea et
+         ON et.idTarea = t.idTarea AND et.idAlumno = m.idAlumno
+       WHERE m.estado = 'activa' AND ad.idDocente = ?
+         AND (et.fechaEntregaReal IS NULL OR et.fechaEntregaReal > t.fechaEntrega)
+       GROUP BY m.idAlumno`,
+      [session.idDocente]
+    );
+    taskCountsByStudent = new Map(taskCounts.map(row=>[row.idAlumno,Number(row.pendientes)]));
   }
 
   const porAlumno = new Map();
@@ -164,30 +239,46 @@ async function obtenerDatosDashboard(session = {}) {
     };
   });
   const gradesStudent = calificaciones.filter(cal => cal.idAlumno === Number(session.idAlumno)).map(cal => ({
-    id: cal.idCalificacion, subject: cal.nombreCurso, teacher: 'Docente asignado',
-    e1: cal.nota, e2: null, tarea: null, proyecto: null
+    id: cal.idCalificacion,
+    subject: cal.nombreCurso,
+    teacher: 'Docente asignado',
+    evaluation: cal.tipoEvaluacion,
+    grade: Number(cal.nota),
+    period: cal.periodoAcademico,
+    date: cal.fecha
   }));
   const students = alumnos.map(alumno => {
     const promedio = Number(alumno.promedio) || 0;
     const asistencia = Number(alumno.asistencia) || 0;
     return {
       ...gradesTeacher.find(item => item.id === alumno.idAlumno),
+      id: alumno.idAlumno,
+      idAlumno: alumno.idAlumno,
+      name: `${alumno.nombre} ${alumno.apellido}`,
+      initials: `${alumno.nombre[0]}${alumno.apellido[0]}`.toUpperCase(),
       section: etiquetaSeccion(alumno),
       sectionCode: codigoSeccion(alumno),
       nivel: alumno.nivel, grado: alumno.grado, seccion: alumno.seccion,
       avg: promedio, att: asistencia,
-      pending: tareas.filter(tarea => tarea.estado === 'pendiente').length,
+      pending: session.role === 'teacher'
+        ?taskCountsByStudent.get(alumno.idAlumno)||0
+        :session.role === 'student'
+          ?tareas.filter(tarea=>['pendiente','atrasada'].includes(tarea.estadoAlumno)).length
+          :0,
       status: promedio >= 18 ? 'Excelente' : promedio >= 16 ? 'Bien' : promedio >= 12 ? 'Regular' : 'En riesgo',
-      parentPhone: alumno.telefono || ''
+      parentPhone: alumno.apoderadoTelefono || ''
     };
   });
-  const tareasPendientes = tareas.filter(tarea => tarea.estado === 'pendiente' || tarea.estado === 'atrasada').length;
+  const tareasPendientes = tareas.filter(tarea =>
+    ['pendiente', 'atrasada'].includes(tarea.estadoAlumno || tarea.estado)
+  ).length;
   const asistenciaPromedio = alumnos.length ? Math.round(alumnos.reduce((total, alumno) => total + Number(alumno.asistencia || 0), 0) / alumnos.length) : 0;
 
   return {
-    students, gradesTeacher, gradesStudent, tasks: tareas,
+    students, gradesTeacher, gradesStudent, tasks: tareas, companeros,
     stats: { alumnos: alumnos.length, asistencia: asistenciaPromedio, tareas: tareasPendientes, riesgo: students.filter(s => s.status === 'En riesgo').length },
-    matriculas, reclamos, asistencias, alumnos, docentes
+    matriculas, reclamos, asistencias, alumnos, docentes,
+    registradores: registradoresRows
   };
 }
 

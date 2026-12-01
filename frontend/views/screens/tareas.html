@@ -7,9 +7,13 @@
         </div>
       </div>
       <div id="tasks-restrict-notice" class="restrict-notice" style="display:none">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg> Solo puedes ver las tareas asignadas. Para entregar o resolver dudas, contacta a tu maestro directamente.
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg> Selecciona «Marcar como entregada» cuando termines una tarea. El estado se actualizará para ti y tu maestro.
       </div>
-      <div class="tab-bar" id="tasks-tabs">
+      <div class="teacher-only" id="task-teacher-filters" style="display:none;gap:12px;margin:0 0 16px;flex-wrap:wrap">
+        <div class="form-group" style="margin:0;min-width:180px"><label class="form-label" for="task-grade-filter">Grado</label><select class="form-input" id="task-grade-filter" onchange="renderTasks()"><option value="">Todos los grados</option></select></div>
+        <div class="form-group" style="margin:0;min-width:180px"><label class="form-label" for="task-section-filter">Sección</label><select class="form-input" id="task-section-filter" onchange="renderTasks()"><option value="">Todas las secciones</option></select></div>
+      </div>
+      <div class="tab-bar student-only" id="tasks-tabs">
         <button class="tab-btn active" onclick="filterTasks('all',this)"><i class="ti ti-list" style="margin-right:4px"></i>Todas</button>
         <button class="tab-btn" onclick="filterTasks('pending',this)"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Pendientes</button>
         <button class="tab-btn" onclick="filterTasks('done',this)"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>Entregadas</button>

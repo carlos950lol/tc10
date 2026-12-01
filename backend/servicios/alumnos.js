@@ -1,15 +1,23 @@
 const { validarAlumno } = require('../validaciones/alumno');
 
-async function registrarAlumno(pool, alumno) {
+async function registrarAlumno(pool, alumno, options = {}) {
   const validation = validarAlumno(alumno);
   if (validation.error) return { status: 400, error: validation.error };
+  if (typeof options.passwordHash !== 'string' || !options.passwordHash) {
+    throw new Error('Se requiere una contraseña temporal cifrada para crear la cuenta del alumno.');
+  }
 
   const data = validation.value;
   const connection = await pool.getConnection();
   try {
     const [existing] = await connection.query(
-      'SELECT idAlumno FROM alumno WHERE dni = ? LIMIT 1',
-      [data.dni]
+      `SELECT idAlumno FROM alumno WHERE dni = ?
+       UNION ALL
+       SELECT idUsuario FROM usuario WHERE dni = ?
+       UNION ALL
+       SELECT idDocente FROM docente WHERE dni = ?
+       LIMIT 1`,
+      [data.dni, data.dni, data.dni]
     );
     if (existing.length) {
       return { status: 409, error: 'Ya existe un alumno registrado con ese DNI.' };
@@ -48,6 +56,12 @@ async function registrarAlumno(pool, alumno) {
       ]
     );
     await connection.query(
+      `INSERT INTO usuario
+         (correo, contrasena, nombre, rol, idAlumno, dni, estado, debeCambiarContrasena)
+       VALUES (?, ?, ?, 'student', ?, ?, 'activo', 1)`,
+      [data.correo, options.passwordHash, `${data.nombre} ${data.apellido}`, result.insertId, data.dni]
+    );
+    await connection.query(
       `INSERT IGNORE INTO asignacion_docente
          (idDocente, nrcCurso, nivel, grado, seccion, periodoAcademico)
        SELECT d.idDocente, d.nrcCurso, ?, ?, ?, aa.periodoAcademico
@@ -63,7 +77,7 @@ async function registrarAlumno(pool, alumno) {
     await connection.rollback();
     if (error.code === 'ER_DUP_ENTRY') {
       const message = String(error.message || '');
-      const errorDni = message.includes('uq_alumno_dni');
+      const errorDni = /uq_(alumno|usuario)_dni/.test(message);
       const apoderadoDniDuplicado = message.includes('uq_apoderado_dni');
       return {
         status: 409,

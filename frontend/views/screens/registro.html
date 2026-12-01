@@ -130,6 +130,7 @@
                 </select>
               </div>
             </div>
+            <small class="page-sub" id="ci-reg-edad-note">La edad se valida al matricular según la fecha de inicio del periodo académico.</small>
             <div class="form-group" style="margin:0" id="ci-reg-direccion-wrap">
               <label class="form-label" for="ci-reg-direccion">Dirección</label>
               <input type="text" class="form-input" id="ci-reg-direccion" placeholder="Av./Jr./Calle, N°, distrito">
@@ -279,7 +280,13 @@
       <section>
         <h3>Año académico</h3>
         <div class="form-group"><label class="form-label" for="academic-period">Periodo (AAAA-I / AAAA-II)</label><input id="academic-period" class="form-input" placeholder="2026-II" pattern="[0-9]{4}-(I|II)"></div>
+        <div class="form-group"><label class="form-label" for="academic-start-date">Fecha de inicio *</label><input id="academic-start-date" class="form-input" type="date" required></div>
+        <div class="form-group"><label class="form-label" for="academic-end-date">Fecha de fin (opcional)</label><input id="academic-end-date" class="form-input" type="date"></div>
         <button class="btn btn-primary" type="button" onclick="createAcademicYear()">Crear periodo</button>
+        <div class="form-group" style="margin-top:12px"><label class="form-label" for="academic-period-date-edit">Corregir fechas de un periodo existente</label><select id="academic-period-date-edit" class="form-input"></select></div>
+        <div class="form-group"><label class="form-label" for="academic-start-date-edit">Fecha de inicio *</label><input id="academic-start-date-edit" class="form-input" type="date" required></div>
+        <div class="form-group"><label class="form-label" for="academic-end-date-edit">Fecha de fin (opcional)</label><input id="academic-end-date-edit" class="form-input" type="date"></div>
+        <button class="btn" type="button" onclick="saveAcademicYearDates()">Guardar fechas</button>
         <div id="academic-year-list" style="margin-top:10px"></div>
       </section>
       <section>

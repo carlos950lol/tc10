@@ -7,74 +7,14 @@ document.addEventListener('keydown',event=>{
   control.click();
 });
 
-function fillLogin(email, role, password){
-  document.getElementById('login-email').value = email;
-  document.getElementById('login-pass').value = password;
-  selectRole(role);
-}
-function selectRole(r){currentRole=r;document.getElementById('tab-teacher').classList.toggle('active',r==='teacher');document.getElementById('tab-student').classList.toggle('active',r==='student');document.getElementById('tab-jefe').classList.toggle('active',r==='jefe');document.getElementById('tab-registrador').classList.toggle('active',r==='registrador');document.getElementById('login-error').style.display='none';}
-async function doLogin(){
-  const em=document.getElementById('login-email').value.trim();
-  const pw=document.getElementById('login-pass').value.trim();
-  const err=document.getElementById('login-error');
-  if(!em||!pw){err.style.display='block';err.textContent='Ingresa tu correo y contrasena.';return;}
-  try{
-    const response=await fetch(CFG.apiUrl+'/api/login',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({email:em,password:pw,role:currentRole})
-    });
-    const result=await response.json();
-    if(!response.ok){
-      err.style.display='block';
-      err.textContent=result.error||'No fue posible validar la sesión. Verifica tus credenciales e inténtalo nuevamente.';
-      return;
-    }
-    if(result.user.mustChangePassword){
-      const newPassword=window.prompt('Por seguridad, debes establecer una nueva contraseña (mínimo 10 caracteres).');
-      if(!newPassword){
-        await fetch(CFG.apiUrl+'/api/logout',{method:'POST'});
-        return;
-      }
-      const changeResponse=await fetch(CFG.apiUrl+'/api/cambiar-contrasena',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({password:newPassword})
-      });
-      const changeResult=await changeResponse.json();
-      if(!changeResponse.ok){
-        await fetch(CFG.apiUrl+'/api/logout',{method:'POST'});
-        err.style.display='block';
-        err.textContent=changeResult.error||'No se pudo actualizar la contraseña.';
-        return;
-      }
-    }
-    const roleLabels={teacher:'Maestro',student:'Alumno',jefe:'Jefe Académico',registrador:'Registrador'};
-    const fullName=result.user.name||result.user.email;
-    CU={
-      id:result.user.id,email:result.user.email,name:fullName,
-      initials:fullName.split(/\s+/).map(part=>part[0]||'').join('').slice(0,2).toUpperCase(),
-      role:result.user.role,roleLabel:roleLabels[result.user.role]||result.user.role,
-      idAlumno:result.user.idAlumno,idDocente:result.user.idDocente
-    };
-  }catch(error){
-    console.error('No se pudo establecer la sesión con el servidor.',error);
-    err.style.display='block';
-    err.textContent='No se pudo conectar con el servidor para validar la sesión.';
-    return;
-  }
-  err.style.display='none';
-  showLoadingScreen(function(){ initPortal(); });
-}
-document.getElementById('login-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
-
 async function doLogout(){
   try{
     await fetch(CFG.apiUrl+'/api/logout',{method:'POST'});
   }catch(error){
     console.error('No se pudo cerrar la sesión en el servidor.',error);
   }
-  CU=null;allStudents=[];allGrades=[];allTasks=[];allMatriculas=[];allReclamos=[];allRegistros=[];
+  clearCachedDataForCurrentUser();
+  CU=null;allStudents=[];allSectionStudents=[];allGrades=[];allTasks=[];allAttendance=[];allMatriculas=[];allReclamos=[];allRegistros=[];
   ['login-screen','portal-screen'].forEach((id,i)=>{document.getElementById(id).classList.toggle('active',i===0);});
   document.title='Acceso | Academia Decam';
   document.getElementById('login-email').value='';
@@ -82,6 +22,12 @@ async function doLogout(){
 }
 
 async function initPortal(){
+  try{
+    await Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]);
+  }catch(error){
+    showPortalLoadError(error);
+    return;
+  }
   await loadDataStore();
   checkApiConnection();
   loadTablerIcons();
@@ -92,13 +38,14 @@ async function initPortal(){
   const now=new Date();
   document.getElementById('dash-date').textContent=now.toLocaleDateString('es-MX',{weekday:'long',year:'numeric',month:'long',day:'numeric'}).replace(/^\w/,c=>c.toUpperCase());
   document.getElementById('att-date').value=now.toISOString().split('T')[0];
-  applyRoleUI();buildSidebar();buildDashboard();buildSchedule();buildDirectorio();buildProfile();populateSelects();
+  applyRoleUI();buildSidebar();buildDashboard();if(CU.role==='student')renderStudentDashboard();buildSchedule();buildDirectorio();buildProfile();populateSelects();
   configureRegistrationTypeOptions();
   toggleRegistroAlumnoFields();
   if(CU.role==='jefe')await loadAcademicManagementData();
   if(CU.role==='registrador')await loadRegistrationOptions();
   if(CU.role==='teacher'){
     await loadAcademicAssignments();
+    setupTaskFilters();
     if(academicAssignments.length){
       document.getElementById('att-assignment-filter').value=String(academicAssignments[0].idAsignacion);
       document.getElementById('grades-assignment-filter').value=String(academicAssignments[0].idAsignacion);
@@ -135,6 +82,8 @@ function applyRoleUI(){
   document.getElementById('att-teacher-view').style.display=isT?'block':'none';
   document.getElementById('att-student-view').style.display=(!isT&&isS)?'block':'none';
   document.getElementById('tasks-restrict-notice').style.display=isT?'none':'flex';
+  document.getElementById('tasks-tabs').style.display=isT?'none':'flex';
+  document.getElementById('task-teacher-filters').style.display=isT?'flex':'none';
   document.getElementById('horario-restrict').style.display=(isS)?'flex':'none';
   document.getElementById('cal-restrict-notice').style.display=isT?'none':'flex';
   document.getElementById('att-pg-title').innerHTML=isT?'<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>Control de Asistencia':'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><polyline points="9 16 11 18 15 14"/></svg>Mi Asistencia';
@@ -144,9 +93,10 @@ function applyRoleUI(){
   document.getElementById('cal-title').innerHTML=isT?'<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>Calificaciones':'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>Mis Calificaciones';
   document.getElementById('cal-sub').textContent=isT?'Registro académico por sección':'Tu desempeño académico';
   // Nuevas secciones: Sección y Reclamo visibles para teacher y student
-  const showSecRec = isT || isS;
-  document.getElementById('nav-seccion').style.display = showSecRec ? '' : 'none';
-  document.getElementById('nav-reclamo').style.display = showSecRec ? '' : 'none';
+  const showSection = isT || isS || isJ;
+  const showClaims = showSection || isJ;
+  document.getElementById('nav-seccion').style.display = showSection ? '' : 'none';
+  document.getElementById('nav-reclamo').style.display = showClaims ? '' : 'none';
   document.getElementById('nav-registro').style.display = isAdm ? '' : 'none';
   document.getElementById('nav-matricula').style.display = (isJ||isS) ? '' : 'none';
   // Para admin: ocultar nav items de teacher/student que no aplican
@@ -176,11 +126,16 @@ function applyRoleUI(){
     document.getElementById('seccion-pg-sub').textContent='Tus secciones asignadas y alumnos';
     document.getElementById('reclamo-pg-sub').textContent='Reclamos de tus alumnos';
     document.getElementById('reclamo-btn-text').textContent='Ver reclamos';
+    document.getElementById('reclamo-create-btn').style.display='none';
   } else if(isS){
     document.getElementById('seccion-pg-title').innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> Mi Sección';
     document.getElementById('seccion-pg-sub').textContent='Información de tu sección y compañeros';
     document.getElementById('reclamo-pg-sub').textContent='Envía y consulta tus reclamos';
     document.getElementById('reclamo-btn-text').textContent='Nuevo reclamo';
+    document.getElementById('reclamo-create-btn').style.display='';
+  } else if(isJ){
+    document.getElementById('reclamo-pg-sub').textContent='Reclamos registrados por los alumnos';
+    document.getElementById('reclamo-create-btn').style.display='none';
   }
   // Para jefe y registrador, ajustar datos perfil
   if(isAdm){
@@ -211,9 +166,11 @@ function buildDashboard(){
     document.getElementById('dash-left').innerHTML='<div class="card"><div class="card-header"><h2><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>Clases de hoy</h2></div><div class="empty-state" style="padding:28px"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="16" r="1" fill="currentColor"/></svg><h3>Sin clases programadas</h3><p>Configura tu horario para ver las clases del dia.</p></div></div>';
     document.getElementById('dash-right').innerHTML='<div class="card"><div class="card-header"><h2><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Ultimas entregas</h2><button class="btn btn-sm" onclick="showPage(\'tareas\')">Ver todo</button></div><div class="empty-state" style="padding:28px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><h3>Sin entregas aun</h3><p>Las entregas de tareas apareceran aqui.</p></div></div>';
   } else if(isS) {
-    const studentGrades=allGrades.map(g=>g.e1).filter(v=>v!=null).map(Number);
+    const studentGrades=allGrades.map(g=>Number(g.grade)).filter(Number.isFinite);
     const studentAverage=studentGrades.length?Math.round(studentGrades.reduce((a,b)=>a+b,0)/studentGrades.length):0;
-    document.getElementById('dash-stats').innerHTML=sc('si-green','ti-award',studentAverage,'Promedio general')+sc('si-blue','ti-checklist',allTasks.filter(t=>t.status==='pending'||t.status==='late').length,'Tareas pendientes')+sc('si-teal','ti-calendar-check',(allStudents.find(s=>s.id===1)?.att??0)+'%','% Asistencia')+sc('si-amber','ti-star','—','Lugar en sección');
+    const studentAttendance=Number(allStudents.find(s=>Number(s.idAlumno)===Number(CU.idAlumno))?.att)||0;
+    const pendingTasks=allTasks.filter(t=>t.status==='pending'||t.status==='late').sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
+    document.getElementById('dash-stats').innerHTML=sc('si-green','ti-award',studentAverage,'Promedio general')+sc('si-blue','ti-checklist',pendingTasks.length,'Tareas pendientes')+sc('si-teal','ti-calendar-check',studentAttendance+'%','% Asistencia')+sc('si-amber','ti-star','—','Lugar en sección');
     document.getElementById('dash-quick').innerHTML=qb('ti-clipboard-list','Mis Calificaciones','calificaciones')+qb('ti-user-check','Mi Asistencia','asistencia')+qb('ti-checklist','Mis Tareas','tareas')+qb('ti-calendar-event','Horario','horario');
     document.getElementById('dash-left').innerHTML='<div class="card"><div class="card-header"><h2><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Tareas proximas</h2><button class="btn btn-sm" onclick="showPage(\'tareas\')">Ver todas</button></div><div class="empty-state" style="padding:28px"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/></svg><h3>Sin tareas pendientes</h3><p>Todo al dia!</p></div></div>';
     document.getElementById('dash-right').innerHTML='<div class="card"><div class="card-header"><h2><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Mis materias</h2></div><div class="empty-state" style="padding:28px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><h3>Sin calificaciones aun</h3><p>Apareceran cuando tu maestro las registre.</p></div></div>';
@@ -228,10 +185,44 @@ function buildDashboard(){
   // Dashboard para Registrador
   if(isR){
     document.getElementById('dash-stats').innerHTML=sc('si-blue','ti-users',stats.alumnos??allStudents.length,'Alumnos matriculados')+sc('si-green','ti-clipboard-check',allMatriculas.length,'Matrículas este mes')+sc('si-amber','ti-checklist',stats.tareas??0,'Pendientes')+sc('si-teal','ti-home',new Set(allStudents.map(s=>s.sectionCode)).size,'Secciones');
-    document.getElementById('dash-quick').innerHTML=qb('ti-users','Registro','registro')+qb('ti-home','Sección','seccion')+qb('ti-message-circle','Reclamos','reclamo')+qb('ti-user','Mi Perfil','perfil');
+    document.getElementById('dash-quick').innerHTML=qb('ti-users','Registro','registro')+qb('ti-user','Mi Perfil','perfil');
     document.getElementById('dash-left').innerHTML='<div class="card"><div class="card-header"><h2>Panel Registrador</h2></div><div class="card-pad"><p style="font-size:13px;color:var(--muted);line-height:1.6">Bienvenido al panel de Registrador. Gestiona el <b>Registro</b> de alumnos y personal, consulta las <b>Secciones</b> disponibles y atiende los <b>Reclamos</b>.</p><div style="display:flex;gap:10px;margin-top:14px"><button class="btn btn-primary btn-sm" onclick="showPage(\'registro\')">Ir a Registro</button></div></div></div>';
     document.getElementById('dash-right').innerHTML='';
   }
+}
+
+function renderStudentDashboard(){
+  const pending=allTasks.filter(task=>task.status==='pending'||task.status==='late')
+    .sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate))).slice(0,5);
+  const courses=allMatriculas.filter(enrollment=>
+    Number(enrollment.alumnoId)===Number(CU.idAlumno)&&enrollment.estado==='activa'
+  );
+  const taskContent=pending.length
+    ?pending.map(task=>{
+      const late=task.status==='late';
+      return `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;gap:8px">
+          <strong>${escapeTaskHtml(task.title||'Tarea')}</strong>
+          <span class="badge ${late?'b-danger':'b-warning'}">${late?'Atrasada':'Pendiente'}</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">${escapeTaskHtml(task.subject||'General')} · Vence ${escapeTaskHtml(formatTaskDate(task.dueDate))}</div>
+      </div>`;
+    }).join('')
+    :'<div class="empty-state" style="padding:20px"><h3>No tienes tareas pendientes</h3></div>';
+  const courseContent=courses.length
+    ?courses.map(course=>`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+      <div style="font-size:13px;font-weight:600;color:var(--navy)">${escapeTaskHtml(course.curso||'Curso')}</div>
+      <div style="font-size:12px;color:var(--muted)">${escapeTaskHtml(course.docente||'Docente sin asignar')} · ${escapeTaskHtml(formatAcademicSection(course.nivel,course.grado,course.seccionLetra))} · ${escapeTaskHtml(course.anio||'')}</div>
+    </div>`).join('')
+    :'<div class="empty-state" style="padding:20px"><h3>No tienes matrículas activas</h3></div>';
+  document.getElementById('dash-left').innerHTML=`<div class="card">
+    <div class="card-header"><h2>Tareas pendientes</h2><button class="btn btn-sm" onclick="showPage('tareas')">Ver todas</button></div>
+    <div class="card-pad">${taskContent}</div>
+  </div>`;
+  document.getElementById('dash-right').innerHTML=`<div class="card">
+    <div class="card-header"><h2>Mis materias</h2></div>
+    <div class="card-pad">${courseContent}</div>
+  </div>`;
 }
 
 const SVGS={
@@ -284,7 +275,7 @@ async function loadAssignedAttendance(){
     }
     tb.innerHTML=result.map((student,index)=>{
       const stateMap={presente:'P',falta:'A',tardanza:'L'};
-      const selected=stateMap[student.estadoAsistencia]||'P';
+      const selected=stateMap[student.estadoAsistencia]||'';
       const btn=(value,label)=>`<button class="att-r ${selected===value?({P:'sel-p',A:'sel-a',L:'sel-l'}[value]):''}" aria-label="Marcar como ${label}" aria-pressed="${selected===value}" onclick="setAtt(this,'${value}')">${value==='L'?'T':value}</button>`;
       return `<tr data-alumno-id="${student.idAlumno}"><td>${index+1}</td><td><span class="td-bold">${student.nombre} ${student.apellido}</span></td><td><div class="att-rg">${btn('P','presente')}${btn('A','ausente')}${btn('L','tarde')}</div></td><td>—</td><td>—</td><td><span class="badge b-gray">${formatAcademicSection(student.nivel,student.grado,student.seccion)}</span></td></tr>`;
     }).join('');
@@ -300,6 +291,10 @@ async function saveAttendance(){
   const fecha=document.getElementById('att-date').value;
   const rows=Array.from(document.querySelectorAll('#att-tbody tr[data-alumno-id]'));
   if(!idAsignacion||!fecha||!rows.length){showToast('Selecciona una asignación con alumnos antes de guardar.');return;}
+  if(rows.some(row=>!row.querySelector('.att-r[aria-pressed="true"]'))){
+    showToast('Marca la asistencia de cada alumno antes de guardar.');
+    return;
+  }
   const statusMap={P:'presente',A:'falta',L:'tardanza'};
   const registros=rows.map(row=>{
     const selected=row.querySelector('.att-r[aria-pressed="true"]');
@@ -351,24 +346,138 @@ function buildStudentAttCalendar(){
   document.getElementById('att-cal-title').textContent=title;
   const days=['Dom','Lun','Mar','Mie','Jue','Vie','Sab'];
   const fd=new Date(y,m,1).getDay(),dim=new Date(y,m+1,0).getDate(),tod=now.getDate();
+  const monthPrefix=`${y}-${String(m+1).padStart(2,'0')}`;
+  const monthlyRecords=allAttendance.filter(record=>String(record.fecha||'').slice(0,7)===monthPrefix);
+  const recordsByDay=new Map();
+  monthlyRecords.forEach(record=>{
+    const day=Number(String(record.fecha).slice(8,10));
+    if(!Number.isInteger(day)||day<1||day>dim)return;
+    if(!recordsByDay.has(day))recordsByDay.set(day,[]);
+    recordsByDay.get(day).push(String(record.estado||'').toLowerCase());
+  });
   let h=days.map(d=>'<div class="att-lbl">'+d+'</div>').join('');
   for(let i=0;i<fd;i++)h+='<div class="att-empty"></div>';
-  for(let d=1;d<=dim;d++){const dow=new Date(y,m,d).getDay();if(dow===0||dow===6)h+='<div class="att-day att-h">'+d+'</div>';else if(d>tod)h+='<div class="att-day att-h" >'+d+'</div>';else h+='<div class="att-day att-p">'+d+'</div>';}
+  for(let d=1;d<=dim;d++){
+    const statuses=recordsByDay.get(d)||[];
+    const className=statuses.includes('falta')?'att-a':statuses.includes('tardanza')?'att-l':statuses.includes('presente')?'att-p':'att-empty';
+    const label=statuses.length?statuses.join(', '):'Sin registro';
+    h+=`<div class="att-day ${className}" title="${escapeTaskHtml(label)}">${d}</div>`;
+  }
   document.getElementById('att-calendar').innerHTML=h;
-  document.getElementById('att-student-stats').innerHTML=sc('si-green','ti-circle-check',tod,'Dias registrados')+sc('si-red','ti-circle-x','0','Faltas')+sc('si-amber','ti-clock','0','Llegadas tarde')+sc('si-teal','ti-chart-pie','100%','% Asistencia');
+  const recordedDays=recordsByDay.size;
+  const absenceDays=[...recordsByDay.values()].filter(statuses=>statuses.includes('falta')).length;
+  const tardyDays=[...recordsByDay.values()].filter(statuses=>statuses.includes('tardanza')).length;
+  const attendancePercent=monthlyRecords.length
+    ?Math.round(100*monthlyRecords.filter(record=>['presente','tardanza'].includes(String(record.estado||'').toLowerCase())).length/monthlyRecords.length)
+    :0;
+  document.getElementById('att-student-stats').innerHTML=sc('si-green','ti-circle-check',recordedDays,'Días registrados')+sc('si-red','ti-circle-x',absenceDays,'Días con falta')+sc('si-amber','ti-clock',tardyDays,'Días con tardanza')+sc('si-teal','ti-chart-pie',attendancePercent+'%','% Asistencia');
 }
 
 function renderTasks(){
   const isT=CU.role==='teacher';
-  const tasks=taskFilter==='all'?allTasks:allTasks.filter(t=>t.status===taskFilter);
+  const gradeFilter=document.getElementById('task-grade-filter')?.value||'';
+  const sectionFilter=document.getElementById('task-section-filter')?.value||'';
+  const tasks=allTasks.filter(t=>
+    (!isT||((!gradeFilter||t.gradeCode===gradeFilter)&&(!sectionFilter||t.section===sectionFilter)))&&
+    (isT||taskFilter==='all'||t.status===taskFilter)
+  );
   const el=document.getElementById('tasks-list');
   if(!tasks.length){const msg=taskFilter==='late'?'Sin tareas atrasadas!':taskFilter==='done'?'Sin tareas entregadas.':'Sin tareas registradas.';el.innerHTML='<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/></svg><h2>'+msg+'</h2></div>';return;}
-  el.innerHTML=tasks.map(t=>{const done=t.status==='done';
-    return '<div class="task-item"><div class="task-check '+(done?'done ':'')+(isT?'editable':'readonly')+'" role="checkbox" aria-label="Marcar como completada: '+t.title+'" aria-checked="'+done+'" tabindex="'+(isT?'0':'-1')+'"'+(!isT?' aria-disabled="true"':'')+(isT?' onclick="toggleTask(this)"':' title="Solo el maestro puede modificar tareas"')+'>'+(done?'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>':'')+'</div><div style="flex:1"><div class="task-title" style="'+(done?'text-decoration:line-through':'')+'"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:'+(t.color||'var(--accent)')+';margin-right:7px;vertical-align:middle" aria-hidden="true"></span>'+t.title+'</div><div class="task-meta">'+(t.subject||'General')+' - '+(t.type||'Tarea')+'</div></div><span class="task-due '+(t.status==='late'?'due-late':done?'due-ok':'due-soon')+'"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'+t.dueDate+'</span><span class="badge '+(done?'b-success':t.status==='late'?'b-danger':'b-info')+'" style="margin-left:8px">'+(done?'Entregada':t.status==='late'?'Atrasada':'Pendiente')+'</span></div>';
+  el.innerHTML=tasks.map(t=>{
+    const statusClass=t.status==='late'?'b-danger':t.status==='done'?'b-success':'b-info';
+    const statusLabel=t.status==='late'?'Atrasada':t.status==='done'?'Entregada':'Pendiente';
+    const dueLabel=escapeTaskHtml(formatTaskDate(t.dueDate));
+    const title=escapeTaskHtml(t.title||'');
+    const details=escapeTaskHtml(`${t.subject||'General'} - ${t.type||'Tarea'}`);
+    const description=t.description?`<div class="task-meta">${escapeTaskHtml(t.description)}</div>`:'';
+    const submittedAt=t.submittedAt?`<div class="task-meta">Entrega registrada: ${escapeTaskHtml(new Date(t.submittedAt).toLocaleString('es-MX'))}</div>`:'';
+    if(isT){
+      return `<button type="button" class="task-item task-item-button" onclick="openTaskSubmissions(${Number(t.id)})" aria-label="Ver entregas de ${title}">
+        <div style="flex:1;text-align:left"><div class="task-title">${title}</div><div class="task-meta">${details} · ${escapeTaskHtml(formatAcademicSection(t.level,t.grade,t.section))} · ${escapeTaskHtml(t.period||'')}</div>${description}</div>
+        <span class="task-due due-soon">Límite: ${dueLabel}</span><span class="badge b-info">Ver entregas</span>
+      </button>`;
+    }
+    const canSubmit=t.status!=='done'&&!t.submittedAt;
+    const submittedLate=t.status==='late'&&Boolean(t.submittedAt);
+    return `<div class="task-item"><div style="flex:1"><div class="task-title">${title}</div><div class="task-meta">${details} · ${escapeTaskHtml(t.period||'')}</div>${description}${submittedAt}</div>
+      <span class="task-due ${t.status==='late'?'due-late':t.status==='done'?'due-ok':'due-soon'}">Límite: ${dueLabel}</span>
+      <span class="badge ${statusClass}">${submittedLate?'Atrasada · entregada':statusLabel}</span>
+      ${canSubmit?`<button type="button" class="btn btn-sm btn-primary" onclick="submitTask(${Number(t.id)},this)">Marcar como entregada</button>`:''}</div>`;
   }).join('');
 }
 function filterTasks(f,btn){taskFilter=f;document.querySelectorAll('#tasks-tabs .tab-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderTasks();}
-function toggleTask(el){el.classList.toggle('done');el.setAttribute('aria-checked',String(el.classList.contains('done')));el.innerHTML=el.classList.contains('done')?'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>':'';}
+function escapeTaskHtml(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+function formatTaskDate(value){
+  const date=String(value||'').slice(0,10);
+  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return match?`${match[3]}/${match[2]}/${match[1]}`:date;
+}
+function setupTaskFilters(){
+  const grades=[...new Map(academicAssignments.map(item=>[`${item.nivel}:${item.grado}`,item])).values()];
+  const sections=[...new Set(academicAssignments.map(item=>item.seccion))].sort();
+  document.getElementById('task-grade-filter').innerHTML='<option value="">Todos los grados</option>'+grades.map(item=>{
+    const level=item.nivel==='primaria'?'Primaria':'Secundaria';
+    const value=`${item.nivel}:${item.grado}`;
+    return `<option value="${escapeTaskHtml(value)}">${level} ${escapeTaskHtml(item.grado)}°</option>`;
+  }).join('');
+  document.getElementById('task-section-filter').innerHTML='<option value="">Todas las secciones</option>'+sections.map(section=>
+    `<option value="${escapeTaskHtml(section)}">Sección ${escapeTaskHtml(section)}</option>`
+  ).join('');
+  document.getElementById('task-assignment-sel').innerHTML='<option value="">Seleccionar...</option>'+academicAssignments.map(item=>
+    `<option value="${Number(item.idAsignacion)}">${escapeTaskHtml(item.nombreCurso)} · ${escapeTaskHtml(formatAcademicSection(item.nivel,item.grado,item.seccion))} (${escapeTaskHtml(item.periodoAcademico)})</option>`
+  ).join('');
+}
+async function publishTask(){
+  const payload={
+    titulo:document.getElementById('a11y-tareas-titulo').value.trim(),
+    tipo:document.getElementById('a11y-tareas-tipo').value,
+    idAsignacion:Number(document.getElementById('task-assignment-sel').value),
+    fechaEntrega:document.getElementById('a11y-tareas-fecha-limite').value,
+    descripcion:document.getElementById('a11y-tareas-instrucciones').value.trim()
+  };
+  try{
+    const response=await fetch(CFG.apiUrl+'/api/tarea',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'No se pudo publicar la tarea.');
+    await loadDataStore();
+    closeModal('modal-new-task');
+    document.getElementById('a11y-tareas-titulo').value='';
+    document.getElementById('a11y-tareas-instrucciones').value='';
+    renderTasks();
+    showToast('Tarea publicada.');
+  }catch(error){showToast(error.message||'No se pudo publicar la tarea.');}
+}
+async function submitTask(taskId,button){
+  button.disabled=true;
+  try{
+    const response=await fetch(`${CFG.apiUrl}/api/tarea/${taskId}/entrega`,{method:'POST'});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'No se pudo registrar la entrega.');
+    await loadDataStore();
+    renderTasks();
+    showToast('Tu entrega quedó registrada.');
+  }catch(error){button.disabled=false;showToast(error.message||'No se pudo registrar la entrega.');}
+}
+async function openTaskSubmissions(taskId){
+  const title=document.getElementById('task-submissions-title');
+  const content=document.getElementById('task-submissions-content');
+  content.innerHTML='<p>Cargando estado de entregas...</p>';
+  openModal('modal-task-submissions');
+  try{
+    const response=await fetch(`${CFG.apiUrl}/api/tarea/${taskId}/entregas`);
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'No se pudo consultar la tarea.');
+    title.textContent=`${result.tarea.titulo} · Entregas`;
+    if(!result.alumnos.length){content.innerHTML='<div class="empty-state"><h3>Sin alumnos matriculados</h3></div>';return;}
+    content.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th>Alumno</th><th>Estado</th><th>Fecha de entrega</th></tr></thead><tbody>${result.alumnos.map(student=>{
+      const status=student.estadoAlumno;
+      const statusLabel=status==='entregada'?'Entregada':status==='atrasada'?'Atrasada':'Pendiente';
+      const badge=status==='entregada'?'b-success':status==='atrasada'?'b-danger':'b-warning';
+      const submitted=student.fechaEntregaReal?new Date(student.fechaEntregaReal).toLocaleString('es-MX'):'—';
+      return `<tr><td>${escapeTaskHtml(`${student.nombre} ${student.apellido}`)}</td><td><span class="badge ${badge}">${statusLabel}</span></td><td>${escapeTaskHtml(submitted)}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  }catch(error){content.innerHTML=`<p class="login-error" style="display:block">${escapeTaskHtml(error.message||'No se pudo consultar la tarea.')}</p>`;}
+}
 
 function filterStudents(q){
   const section=document.getElementById('students-section-filter').value;
@@ -383,11 +492,8 @@ function filterStudents(q){
 }
 
 function buildSchedule(){
-  const times=['07:00','08:30','10:00','11:30','13:00'],days=['Lunes','Martes','Miercoles','Jueves','Viernes'];
-  let h='<div class="sch-head"></div>';
-  days.forEach(d=>h+='<div class="sch-head">'+d+'</div>');
-  times.forEach(t=>{h+='<div class="sch-time">'+t+'</div>';for(let i=0;i<5;i++)h+='<div class="sch-cell sch-empty"></div>';});
-  document.getElementById('schedule-grid').innerHTML=h;
+  document.getElementById('schedule-grid').innerHTML=
+    '<div class="empty-state" style="grid-column:1/-1"><h3>Horario no configurado</h3><p>No hay clases programadas para mostrar.</p></div>';
 }
 
 function buildDirectorio(){
@@ -396,20 +502,57 @@ function buildDirectorio(){
 
 function buildProfile(){
   const isT=CU.role==='teacher';
-  const profileSection=CU.section||(CU.role==='student'?allStudents[0]?.section:'')||'';
-  document.getElementById('profile-hero-section').innerHTML='<div class="profile-hero"><div class="ph-av '+(isT?'av-t':'av-s')+'">'+CU.initials+'</div><div style="position:relative;z-index:1"><div class="ph-name">'+CU.name+'</div><div class="ph-info">'+CU.roleLabel+(profileSection?' - '+profileSection:'')+'</div><div class="ph-badges"><span class="ph-badge"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>'+CU.email+'</span><span class="ph-badge"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>'+CFG.name+'</span></div></div></div>';
-  const fields=isT?[['Nombre completo',CU.name],['Correo',CU.email],['Curso','Curso asignado'],['Secciones',new Set(allStudents.map(s=>s.sectionCode)).size],['Telefono',CU.phone||'No registrado'],['Ingreso','2026']]:[['Nombre completo',CU.name],['Correo',CU.email],['Matricula','MAT-0001'],['Sección',profileSection||'Sin sección'],['Tutor','Docente asignado'],['Ciclo','2026-II']];
-  document.getElementById('profile-info-section').innerHTML=fields.map(([l,v])=>'<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:13px;color:var(--muted)">'+l+'</span><span style="font-size:13px;font-weight:600;color:var(--navy)">'+v+'</span></div>').join('');
-  const notifs=[['Nuevos avisos',true],['Calificaciones publicadas',true],['Recordatorio de tareas',true],['Mensajes',false]];
-  document.getElementById('notif-settings').innerHTML=notifs.map(([l,on])=>'<div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:13px;color:var(--navy)">'+l+'</span><button type="button" role="switch" aria-label="'+l+'" aria-checked="'+on+'" class="toggle '+(on?'on':'off')+'" onclick="this.classList.toggle(\'on\');this.classList.toggle(\'off\');this.setAttribute(\'aria-checked\',String(this.classList.contains(\'on\')))"><span class="t-knob" aria-hidden="true"></span></button></div>').join('');
-  document.getElementById('edit-name').value=CU.name;
-  document.getElementById('edit-email').value=CU.email;
+  const isS=CU.role==='student';
+  const student=allStudents.find(item=>Number(item.idAlumno)===Number(CU.idAlumno));
+  const profileRecord=isT
+    ?allRegistros.find(item=>item.id===`docente-${CU.idDocente}`)
+    :isS?allRegistros.find(item=>item.id===`alumno-${CU.idAlumno}`):null;
+  const enrollments=isS
+    ?allMatriculas.filter(item=>Number(item.alumnoId)===Number(CU.idAlumno)&&item.estado==='activa')
+    :[];
+  const profileSection=isT
+    ?[...new Set(allStudents.map(item=>item.section).filter(Boolean))].join(', ')
+    :isS?student?.section||'Sin sección':'';
+  document.getElementById('profile-hero-section').innerHTML=`<div class="profile-hero"><div class="ph-av ${isT?'av-t':'av-s'}">${escapeTaskHtml(CU.initials)}</div><div style="position:relative;z-index:1"><div class="ph-name">${escapeTaskHtml(CU.name)}</div><div class="ph-info">${escapeTaskHtml(CU.roleLabel)}${profileSection?' - '+escapeTaskHtml(profileSection):''}</div><div class="ph-badges"><span class="ph-badge">${escapeTaskHtml(CU.email)}</span><span class="ph-badge">${escapeTaskHtml(CFG.name)}</span></div></div></div>`;
+  const teachers=[...new Set(enrollments.map(item=>item.docente).filter(Boolean))];
+  const fields=isT
+    ?[['Nombre completo',CU.name],['Correo',CU.email],['DNI',profileRecord?.dni||'No registrado'],['Teléfono',profileRecord?.tel||'No registrado'],['Secciones',profileSection||'Sin asignaciones']]
+    :isS
+      ?[['Nombre completo',CU.name],['Correo',CU.email],['DNI',profileRecord?.dni||'No registrado'],['Matrículas activas',enrollments.length],['Sección',profileSection],['Docentes',teachers.join(', ')||'Sin docentes asignados']]
+      :[['Nombre completo',CU.name],['Correo',CU.email],['Rol',CU.roleLabel]];
+  document.getElementById('profile-info-section').innerHTML=fields.map(([label,value])=>
+    `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span style="font-size:13px;color:var(--muted)">${escapeTaskHtml(label)}</span><span style="font-size:13px;font-weight:600;color:var(--navy)">${escapeTaskHtml(value)}</span></div>`
+  ).join('');
 }
-function saveProfile(){const n=document.getElementById('edit-name').value.trim();const e=document.getElementById('edit-email').value.trim();if(n)CU.name=n;if(e)CU.email=e;buildProfile();buildSidebar();closeModal('modal-edit-profile');}
+async function changePassword(){
+  const currentPassword=document.getElementById('a11y-perfil-contrasena-actual').value;
+  const password=document.getElementById('a11y-perfil-nueva-contrasena').value;
+  const confirmation=document.getElementById('a11y-perfil-confirmar').value;
+  if(password.length<10||password.length>128){
+    mostrarAvisoFormulario('profile-password-feedback','La contraseña debe tener entre 10 y 128 caracteres.');
+    return;
+  }
+  if(password!==confirmation){
+    mostrarAvisoFormulario('profile-password-feedback','La confirmación no coincide.');
+    return;
+  }
+  const button=document.getElementById('profile-password-button');
+  if(button)button.disabled=true;
+  try{
+    await academicRequest('/api/cambiar-contrasena','POST',{currentPassword,password});
+    ['a11y-perfil-contrasena-actual','a11y-perfil-nueva-contrasena','a11y-perfil-confirmar']
+      .forEach(id=>document.getElementById(id).value='');
+    mostrarAvisoFormulario('profile-password-feedback','Contraseña actualizada.','success');
+  }catch(error){
+    mostrarAvisoFormulario('profile-password-feedback',error.message||'No se pudo actualizar la contraseña.');
+  }finally{
+    if(button)button.disabled=false;
+  }
+}
 
 function populateSelects(){
   const opts=CFG.academicSections.map(section=>'<option value="'+section.value+'">'+section.label+'</option>').join('');
-  ['grades-section-filter','students-section-filter','task-section-sel','new-student-section','ag-section'].forEach(id=>{const el=document.getElementById(id);if(!el)return;const base=el.options[0]&&el.options[0].value===''?el.options[0].outerHTML:'';el.innerHTML=base+opts;});
+  ['grades-section-filter','students-section-filter','new-student-section','ag-section'].forEach(id=>{const el=document.getElementById(id);if(!el)return;const base=el.options[0]&&el.options[0].value===''?el.options[0].outerHTML:'';el.innerHTML=base+opts;});
   renderMatriculaAlumnoOptions();
 }
 
@@ -423,6 +566,8 @@ function showPage(id){
     return;
   }
   if(id==='registro'&&!['jefe','registrador'].includes(CU.role)){id='dashboard';}
+  if(id==='seccion'&&!['teacher','student','jefe'].includes(CU.role)){id='dashboard';}
+  if(id==='reclamo'&&!['teacher','student','jefe'].includes(CU.role)){id='dashboard';}
   if(id==='matricula'&&!['jefe','student'].includes(CU.role)){id='dashboard';}
   // Redirigir admin a dashboard si intenta ver páginas de teacher/student
   if(CU&&(CU.role==='jefe'||CU.role==='registrador')){
@@ -441,6 +586,8 @@ function showPage(id){
   if(id==='asistencia'&&CU.role==='student')buildStudentAttCalendar();
   if(id==='calificaciones'){buildGradesHeader();renderGrades(allGrades);}
   if(id==='registro')renderRegistro();
+  if(id==='seccion')buildSeccion();
+  if(id==='reclamo')renderReclamos();
   if(id==='alumnos')filterStudents('');
   if(id==='tareas')renderTasks();
   if(id==='matricula'){
@@ -453,43 +600,13 @@ function showPage(id){
 }
 function openModal(id){document.getElementById(id).classList.add('open');}
 function closeModal(id){document.getElementById(id).classList.remove('open');}
-document.querySelectorAll('.modal-overlay').forEach(m=>{m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open');});});
+document.addEventListener('click',event=>{
+  if(!(event.target instanceof Element))return;
+  const modal=event.target.closest('.modal-overlay');
+  if(modal&&event.target===modal)modal.classList.remove('open');
+});
 
 function toggleSidebar(){document.getElementById('sidebar').classList.toggle('open');}
-
-// ══════════════════════
-// LOADING SCREEN
-// ══════════════════════
-function showLoadingScreen(callback){
-  const screen=document.getElementById('loading-screen');
-  const bar=document.getElementById('loading-bar');
-  const msg=document.getElementById('loading-msg');
-  const logoImg=document.getElementById('loading-logo');
-  // Set logo src from sidebar logo
-  const sidebarLogo=document.querySelector('.sidebar-logo img');
-  if(sidebarLogo)logoImg.src=sidebarLogo.src;
-  screen.style.display='flex';
-  setTimeout(()=>logoImg.style.opacity='1',50);
-  const messages=['Verificando credenciales...','Cargando datos...','Preparando tu panel...','Listo!'];
-  let pct=0;
-  const interval=setInterval(()=>{
-    pct+=2;
-    bar.style.width=pct+'%';
-    if(pct===20)msg.textContent=messages[1];
-    if(pct===55)msg.textContent=messages[2];
-    if(pct===85)msg.textContent=messages[3];
-    if(pct>=100){
-      clearInterval(interval);
-      setTimeout(()=>{
-        screen.style.display='none';
-        logoImg.style.opacity='0';
-        bar.style.width='0%';
-        msg.textContent='Iniciando sesion...';
-        callback();
-      },400);
-    }
-  },18);
-}
 
 // ══════════════════════
 // LOGOUT CONFIRM

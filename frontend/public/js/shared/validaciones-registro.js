@@ -24,16 +24,6 @@ function validarRegistroAlumno(datos, registros = allRegistros) {
       gradoNumero < 1 || gradoNumero > maxGrado || !['A', 'B', 'C'].includes(seccion)) {
     return 'Selecciona nivel, grado y sección válidos.';
   }
-  const today = new Date();
-  const edad = today.getFullYear() - birth.getFullYear() -
-    (today.getMonth() < birth.getMonth() ||
-      (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate()) ? 1 : 0);
-  const edadBase = nivel === 'primaria' ? gradoNumero + 5 : gradoNumero + 11;
-  if (edad < edadBase || edad > edadBase + 1) {
-    return nivel === 'primaria' && gradoNumero === 1
-      ? 'El alumno debe tener entre 6 y 7 años para primero de primaria.'
-      : 'La edad del alumno no corresponde al nivel y grado seleccionados.';
-  }
   if (!apoderadoNombre.trim()) return 'Los nombres y apellidos del apoderado son obligatorios.';
   if (apoderadoDni && !/^\d{8}$/.test(apoderadoDni.trim())) return 'El DNI del apoderado debe contener exactamente 8 dígitos.';
   if (!/^\d{9}$/.test(apoderadoTelefono.trim())) return 'El teléfono del apoderado debe contener exactamente 9 dígitos.';

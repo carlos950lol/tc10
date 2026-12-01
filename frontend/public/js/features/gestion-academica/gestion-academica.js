@@ -441,15 +441,32 @@ async function submitMatriculaForm(){
       estado:'activa'
     };
   });
-  allMatriculas.push(...enrollments);
-  alumnoSeleccionado.seccion=seccionLetra;
-  alumnoSeleccionado.section=seccionLabel;
+  enrollments.forEach(enrollment=>{
+    const existingIndex=allMatriculas.findIndex(item=>Number(item.id)===Number(enrollment.id));
+    if(existingIndex<0)allMatriculas.push(enrollment);
+    else allMatriculas[existingIndex]={...allMatriculas[existingIndex],...enrollment};
+  });
+  if(result.ubicacionAlumnoActualizada){
+    alumnoSeleccionado.nivel=nivel;
+    alumnoSeleccionado.grado=Number(grado);
+    alumnoSeleccionado.seccion=seccionLetra;
+    alumnoSeleccionado.section=seccionLabel;
+  }
   renderMatriculas();
   updateMatriculaCount();
   resetMatriculaAlumno();
   updateGradoOptions('ci-mat-nivel','ci-mat-grado');
   if(confirmButton)confirmButton.disabled=false;
   if(enrollments[0])showDtMatricula(enrollments[0]);
+}
+function startNewMatricula(){
+  resetMatriculaAlumno();
+  showMatriculaStep(1);
+  const form=document.getElementById('matricula-step-1');
+  if(form){
+    form.scrollIntoView({behavior:'smooth',block:'start'});
+    document.getElementById('ci-mat-alumno-registrado')?.focus();
+  }
 }
 function showDtMatricula(mat){
   const el = document.getElementById('dt-matricula-detalle');
@@ -636,9 +653,14 @@ async function saveRegistro(){
     const resultado=tipo==='alumno'
       ?await guardarAlumnoEnServidor(reg)
       :await guardarPersonalEnServidor(reg);
-    reg.id=resultado.id;
+    reg.id=tipo==='alumno'?`alumno-${resultado.id}`:`usuario-${resultado.id}`;
     reg.email=resultado.correo||reg.email;
     allRegistros.push(reg);
+    mostrarAvisoFormulario(
+      'ci-reg-feedback',
+      `Registro guardado. Correo: ${reg.email}. Contraseña temporal (se muestra solo ahora): ${resultado.contrasenaTemporal}. Debe cambiarla al iniciar sesión.`,
+      'success'
+    );
   }catch(error){
     console.error('No se pudo guardar el registro.',error);
     mostrarAvisoFormulario('reg-error', error.message||'No se pudo guardar el registro.');
@@ -689,7 +711,7 @@ function toggleRegistroAlumnoFields(){
   const tipo = document.getElementById('ci-reg-tipo').value;
   const isAlumno = tipo === 'alumno';
   const isDocente = tipo === 'docente';
-  ['ci-reg-sexo-wrap','ci-reg-seccion-wrap','ci-reg-direccion-wrap','ci-reg-procedencia-wrap','ci-reg-apoderado-wrap','ci-reg-fechanac-wrap'].forEach(id=>{
+  ['ci-reg-sexo-wrap','ci-reg-seccion-wrap','ci-reg-direccion-wrap','ci-reg-procedencia-wrap','ci-reg-apoderado-wrap','ci-reg-fechanac-wrap','ci-reg-edad-note'].forEach(id=>{
     const el=document.getElementById(id);
     if(el) el.style.display = isAlumno ? '' : 'none';
   });
@@ -729,6 +751,8 @@ async function submitRegistroForm(){
   const validation = tipo === 'alumno'
     ? validarRegistroAlumno({nombres, apellidos, dni, fechaNacimiento, telefono, apoderadoNombre, apoderadoDni, apoderadoTelefono, nivel, grado, seccion})
     : (!nombres || !apellidos ? 'Los nombres y apellidos son obligatorios.'
+      : !/^\d{8}$/.test(dni) ? 'El DNI del personal debe tener 8 dígitos.'
+      : (telefono&&!/^\d{9}$/.test(telefono)) ? 'El teléfono debe tener 9 dígitos.'
       : tipo==='docente'&&!['primaria','secundaria'].includes(nivelDocente)
         ? 'Selecciona el nivel académico del docente.'
       : tipo==='docente'&&(!selectedCourses.length||!assignmentPeriod)
@@ -766,15 +790,18 @@ async function submitRegistroForm(){
   };
   const button=document.querySelector("#page-registro button[onclick='submitRegistroForm()']");
   if(button)button.disabled=true;
+  let temporaryPassword='';
   try{
     if(tipo==='alumno'){
       const resultado=await guardarAlumnoEnServidor(reg);
       reg.id=`alumno-${resultado.id}`;
       reg.email=resultado.correo;
+      temporaryPassword=resultado.contrasenaTemporal;
     }else{
       const resultado=await guardarPersonalEnServidor(reg);
       reg.id=`usuario-${resultado.id}`;
       reg.email=resultado.correo;
+      temporaryPassword=resultado.contrasenaTemporal;
     }
     allRegistros.push(reg);
   }catch(error){
@@ -790,8 +817,8 @@ async function submitRegistroForm(){
     mostrarAvisoFormulario(
       'ci-reg-feedback',
       tipo==='alumno'
-        ? `Registro guardado. Correo generado: ${reg.email}.`
-        : `Personal registrado con el correo ${reg.email}. Debe cambiar la contraseña al iniciar sesión.`,
+        ? `Registro guardado. Correo: ${reg.email}. Contraseña temporal (se muestra solo ahora): ${temporaryPassword}. Debe cambiarla al iniciar sesión.`
+        : `Personal registrado. Correo: ${reg.email}. Contraseña temporal (se muestra solo ahora): ${temporaryPassword}. Debe cambiarla al iniciar sesión.`,
       'success'
     );
   }
@@ -851,7 +878,7 @@ function renderRegistro(){
 
 function filterRegistro(){ renderRegistro(); }
 
-function saveReclamo(){
+async function saveReclamo(){
   const asunto = document.getElementById('rec-asunto').value.trim();
   const desc = document.getElementById('rec-desc').value.trim();
   if(!asunto||!desc){
@@ -859,84 +886,141 @@ function saveReclamo(){
     return;
   }
   mostrarAvisoFormulario('rec-error', '');
-  const rec = {
-    id: Date.now(),
-    asunto,
-    tipo: document.getElementById('rec-tipo').value,
-    prioridad: document.getElementById('rec-prioridad').value,
-    desc,
-    autor: CU.name,
-    fecha: new Date().toLocaleDateString('es-PE'),
-    estado: 'pendiente'
-  };
-  allReclamos.push(rec);
-  saveDataStore();
-  renderReclamos();
-  closeModal('modal-new-reclamo');
-  document.getElementById('rec-asunto').value='';
-  document.getElementById('rec-desc').value='';
+  const button=document.querySelector('#modal-new-reclamo button[onclick="saveReclamo()"]');
+  if(button)button.disabled=true;
+  try{
+    const result=await academicRequest('/api/reclamo','POST',{
+      motivo:asunto,
+      tipo:document.getElementById('rec-tipo').value,
+      prioridad:document.getElementById('rec-prioridad').value,
+      descripcion:desc
+    });
+    allReclamos.unshift({
+      id:result.id,asunto:result.motivo,tipo:result.tipo,prioridad:result.prioridad,
+      desc:result.descripcion,autor:CU.name,fecha:result.fecha,estado:'pendiente'
+    });
+    saveDataStore();
+    renderReclamos();
+    closeModal('modal-new-reclamo');
+    document.getElementById('rec-asunto').value='';
+    document.getElementById('rec-desc').value='';
+  }catch(error){
+    mostrarAvisoFormulario('rec-error',error.message||'No se pudo guardar el reclamo.');
+  }finally{
+    if(button)button.disabled=false;
+  }
 }
 
+function escapeClaimHtml(value){
+  return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
 function renderReclamos(){
   const el = document.getElementById('reclamo-list');
   const f = document.getElementById('reclamo-filter')?.value||'all';
   let data = allReclamos.filter(r=>f==='all'||r.estado===f);
   if(!data.length){
-    el.innerHTML='<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><p>No hay reclamos. Usa el botón para agregar uno.</p></div>';
+    el.innerHTML='<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><p>No hay reclamos registrados.</p></div>';
     return;
   }
   const est = e=>({pendiente:'b-amber',revision:'b-blue',resuelto:'b-green'}[e]||'b-gray');
   const pri = p=>({normal:'',alta:'color:var(--danger)',urgente:'color:var(--danger);font-weight:700'}[p]||'');
+  const statuses={pendiente:'Pendiente',revision:'En revisión',resuelto:'Resuelto'};
+  const types={calificacion:'Calificación',asistencia:'Asistencia',trato:'Trato/Conducta',administrativo:'Administrativo',otro:'Otro'};
   el.innerHTML=data.map(r=>`<div style="padding:14px;border:1px solid var(--border);border-radius:var(--r);margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:6px">
-      <div style="font-size:13px;font-weight:600;color:var(--navy)">${r.asunto}</div>
+      <div style="font-size:13px;font-weight:600;color:var(--navy)">${escapeClaimHtml(r.asunto)}</div>
       <div style="display:flex;gap:6px;flex-shrink:0">
-        <span class="badge ${est(r.estado)}">${r.estado.charAt(0).toUpperCase()+r.estado.slice(1)}</span>
-        <button class="btn btn-sm" onclick="advanceReclamo(${r.id})" aria-label="Avanzar al siguiente estado del reclamo">→</button>
+        <span class="badge ${est(r.estado)}">${statuses[r.estado]||escapeClaimHtml(r.estado)}</span>
+        ${['teacher','jefe'].includes(CU.role)&&r.estado!=='resuelto'?`<button class="btn btn-sm" onclick="advanceReclamo(${Number(r.id)})" aria-label="Avanzar estado del reclamo">Atender</button>`:''}
       </div>
     </div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:6px">${r.desc.substring(0,120)}${r.desc.length>120?'...':''}</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:6px">${escapeClaimHtml(String(r.desc||'').substring(0,120))}${String(r.desc||'').length>120?'...':''}</div>
     <div style="display:flex;gap:12px;font-size:11px;color:var(--muted)">
-      <span>${r.tipo.charAt(0).toUpperCase()+r.tipo.slice(1)}</span>
-      <span style="${pri(r.prioridad)}">⚡ ${r.prioridad.charAt(0).toUpperCase()+r.prioridad.slice(1)}</span>
-      <span>${r.autor} · ${r.fecha}</span>
+      <span>${types[r.tipo]||escapeClaimHtml(r.tipo)}</span>
+      <span style="${pri(r.prioridad)}">Prioridad: ${escapeClaimHtml(r.prioridad)}</span>
+      <span>${escapeClaimHtml(r.autor)} · ${escapeClaimHtml(r.fecha)}</span>
     </div>
   </div>`).join('');
 }
 
-function advanceReclamo(id){
+async function advanceReclamo(id){
   const r = allReclamos.find(x=>x.id===id);
   if(!r) return;
-  const estados=['pendiente','revision','resuelto'];
-  r.estado = estados[(estados.indexOf(r.estado)+1)%estados.length];
-  saveDataStore();
-  renderReclamos();
+  try{
+    const result=await academicRequest(`/api/reclamo/${encodeURIComponent(id)}`,'PUT');
+    r.estado=result.estado==='en_revision'?'revision':'resuelto';
+    saveDataStore();
+    renderReclamos();
+  }catch(error){
+    showToast(error.message||'No se pudo actualizar el reclamo.');
+  }
 }
 
 function filterReclamos(){ renderReclamos(); }
 
-function saveSeccionEdit(){
-  const aula = document.getElementById('edit-sec-aula').value.trim();
-  const turno = document.getElementById('edit-sec-turno').value;
-  if(aula) document.getElementById('sec-aula').textContent=aula;
-  document.getElementById('sec-turno').textContent=turno;
-  closeModal('modal-edit-seccion');
-}
-
 function buildSeccion(){
-  // Actualizar datos de sección basados en el usuario actual
-  if(CU.role==='teacher'){
-    document.getElementById('sec-tutor').textContent=CU.name;
-    document.getElementById('sec-grado').textContent='6-A';
-    document.getElementById('sec-total').textContent=allStudents.length+' alumnos';
-    // Listar alumnos
-    const el = document.getElementById('seccion-alumnos-list');
-    if(allStudents.length){
-      el.innerHTML=allStudents.map(s=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)"><div class="u-av av-s" style="width:32px;height:32px;font-size:11px;flex-shrink:0">${s.initials||s.name.charAt(0)}</div><div><div style="font-size:13px;font-weight:500;color:var(--navy)">${s.name}</div><div style="font-size:12px;color:var(--muted)">${s.section||'Sin sección'}</div></div></div>`).join('');
-    }
+  const isTeacher=CU.role==='teacher';
+  const student=allStudents.find(item=>Number(item.idAlumno)===Number(CU.idAlumno));
+  const sectionNames=[...new Set(allStudents.map(item=>item.section).filter(Boolean))];
+  const sectionLabel=CU.role==='jefe'
+    ?`${sectionNames.length} secciones registradas`
+    :sectionNames.length===1
+    ?sectionNames[0]
+    :sectionNames.length?`${sectionNames.length} secciones asignadas`:'Sin sección asignada';
+  document.getElementById('sec-grado').textContent=sectionLabel;
+  document.getElementById('sec-aula').textContent='No configurada';
+  document.getElementById('sec-turno').textContent='No configurado';
+  const list=document.getElementById('seccion-alumnos-list');
+  const heading=document.getElementById('seccion-alumnos-title');
+  list.replaceChildren();
+  if(isTeacher||CU.role==='jefe'){
+    document.getElementById('sec-tutor').textContent=isTeacher?CU.name:'Todos los docentes';
+    document.getElementById('sec-total').textContent=`${allStudents.length} alumnos`;
+    if(heading)heading.textContent=isTeacher?'Alumnos de mis secciones':'Alumnos registrados por sección';
+    allStudents.forEach(item=>{
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)';
+      const avatar=document.createElement('div');
+      avatar.className='u-av av-s';
+      avatar.style.cssText='width:32px;height:32px;font-size:11px;flex-shrink:0';
+      avatar.textContent=item.initials||String(item.name||'').charAt(0);
+      const details=document.createElement('div');
+      const name=document.createElement('div');
+      name.style.cssText='font-size:13px;font-weight:500;color:var(--navy)';
+      name.textContent=item.name||'';
+      const section=document.createElement('div');
+      section.style.cssText='font-size:12px;color:var(--muted)';
+      section.textContent=item.section||'Sin sección';
+      details.append(name,section);
+      row.append(avatar,details);
+      list.append(row);
+    });
   } else if(CU.role==='student'){
-    document.getElementById('sec-grado').textContent=allStudents[0]?.section||'Sin sección';
-    document.getElementById('sec-total').textContent='—';
+    document.getElementById('sec-grado').textContent=student?.section||'Sin sección';
+    const roster=allSectionStudents.filter(item=>
+      (!item.estado||item.estado==='activo')&&
+      (!student||item.nivel===student.nivel&&Number(item.grado)===Number(student.grado)&&item.seccion===student.seccion)
+    );
+    const teachers=[...new Set(allMatriculas
+      .filter(item=>Number(item.alumnoId)===Number(CU.idAlumno)&&item.estado==='activa')
+      .map(item=>item.docente).filter(Boolean))];
+    document.getElementById('sec-tutor').textContent=teachers.join(', ')||'Sin docentes asignados';
+    document.getElementById('sec-total').textContent=`${roster.length} alumnos`;
+    if(heading)heading.textContent='Compañeros de sección';
+    roster.forEach(item=>{
+      const fullName=`${item.nombre||''} ${item.apellido||''}`.trim();
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)';
+      const avatar=document.createElement('div');
+      avatar.className='u-av av-s';
+      avatar.style.cssText='width:32px;height:32px;font-size:11px;flex-shrink:0';
+      avatar.textContent=fullName.split(/\s+/).map(part=>part.charAt(0)).slice(0,2).join('').toUpperCase();
+      const name=document.createElement('div');
+      name.style.cssText='font-size:13px;font-weight:500;color:var(--navy)';
+      name.textContent=fullName;
+      row.append(avatar,name);
+      list.append(row);
+    });
   }
 }
 
@@ -1082,7 +1166,7 @@ async function loadStudentEnrollmentOptions(){
       data.cursos,
       data.periodos.length
         ? 'No hay más cursos disponibles para tu sección en este periodo.'
-        : 'No hay un periodo académico activo para matrícula.',
+        : 'No hay un periodo activo con fecha de inicio configurada. Contacta al jefe académico.',
       'student-mat-courses'
     );
     return true;
@@ -1139,7 +1223,18 @@ async function loadAcademicManagementData(){
     renderMatriculaCourseOfferings([],'Primero selecciona grado, sección y periodo.');
     setAcademicOptions('assignment-period',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
     setAcademicOptions('ci-reg-periodo',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
-    setAcademicOptions('ci-mat-periodo',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
+    setAcademicOptions('ci-mat-periodo',years.filter(year=>year.fechaInicio),'Selecciona un periodo con fecha de inicio',year=>year.periodoAcademico,year=>year.periodoAcademico);
+    setAcademicOptions('academic-period-date-edit',years,'Selecciona un periodo',year=>year.periodoAcademico,year=>year.periodoAcademico);
+    const periodDateEdit=document.getElementById('academic-period-date-edit');
+    const loadAcademicPeriodDates=()=>{
+      const year=years.find(item=>item.periodoAcademico===periodDateEdit?.value);
+      document.getElementById('academic-start-date-edit').value=year?.fechaInicio||'';
+      document.getElementById('academic-end-date-edit').value=year?.fechaFin||'';
+    };
+    if(periodDateEdit){
+      periodDateEdit.onchange=loadAcademicPeriodDates;
+      loadAcademicPeriodDates();
+    }
     setAcademicOptions('assignment-teacher',teachers,'Selecciona un docente',teacher=>teacher.idDocente,teacher=>`${teacher.nombre} ${teacher.apellido} — ${teacher.nombreCurso} (${teacher.nivel})`);
     const assignmentTeacher=document.getElementById('assignment-teacher');
     const assignmentCourse=document.getElementById('assignment-course');
@@ -1154,7 +1249,9 @@ async function loadAcademicManagementData(){
     updateCourseList(courses);
     updateAssignmentList(assignments,courses,teachers);
     const yearList=document.getElementById('academic-year-list');
-    if(yearList)yearList.textContent=years.length?years.map(year=>year.periodoAcademico).join(' · '):'Aún no hay periodos registrados.';
+    if(yearList)yearList.textContent=years.length
+      ?years.map(year=>`${year.periodoAcademico} (inicio: ${year.fechaInicio||'sin configurar'})`).join(' · ')
+      :'Aún no hay periodos registrados.';
     showAcademicManagementMessage('');
     return true;
   }catch(error){
@@ -1222,14 +1319,38 @@ async function editAcademicCourse(course){
 
 async function createAcademicYear(){
   const period=document.getElementById('academic-period')?.value.trim()||'';
+  const fechaInicio=document.getElementById('academic-start-date')?.value||'';
+  const fechaFin=document.getElementById('academic-end-date')?.value||'';
   if(!/^\d{4}-(I|II)$/.test(period)){
     showAcademicManagementMessage('Usa el formato de periodo AAAA-I o AAAA-II.',true);
     return;
   }
+  if(!fechaInicio||(fechaFin&&fechaFin<fechaInicio)){
+    showAcademicManagementMessage('Indica una fecha de inicio válida y una fecha de fin posterior o igual (opcional).',true);
+    return;
+  }
   try{
-    await academicRequest('/api/anio-academico','POST',{periodoAcademico:period});
+    await academicRequest('/api/anio-academico','POST',{periodoAcademico:period,fechaInicio,fechaFin});
     document.getElementById('academic-period').value='';
+    document.getElementById('academic-start-date').value='';
+    document.getElementById('academic-end-date').value='';
     if(await loadAcademicManagementData())showAcademicManagementMessage('Periodo creado sin modificar el historial anterior.');
+  }catch(error){
+    showAcademicManagementMessage(error.message,true);
+  }
+}
+
+async function saveAcademicYearDates(){
+  const period=document.getElementById('academic-period-date-edit')?.value||'';
+  const fechaInicio=document.getElementById('academic-start-date-edit')?.value||'';
+  const fechaFin=document.getElementById('academic-end-date-edit')?.value||'';
+  if(!period||!fechaInicio||(fechaFin&&fechaFin<fechaInicio)){
+    showAcademicManagementMessage('Selecciona un periodo e indica una fecha de inicio válida y una fecha de fin posterior o igual (opcional).',true);
+    return;
+  }
+  try{
+    await academicRequest(`/api/anio-academico/${encodeURIComponent(period)}`,'PUT',{fechaInicio,fechaFin});
+    if(await loadAcademicManagementData())showAcademicManagementMessage('Fechas del periodo actualizadas.');
   }catch(error){
     showAcademicManagementMessage(error.message,true);
   }

@@ -63,14 +63,6 @@ function validarAlumno(alumno) {
       !['A', 'B', 'C'].includes(seccion)) {
     return { error: 'Selecciona nivel, grado y sección válidos.' };
   }
-  if (!cumpleEdadEscolar(fechaNacimiento, nivel, grado)) {
-    return {
-      error: nivel === 'primaria' && grado === 1
-        ? 'El alumno debe tener entre 6 y 7 años para primero de primaria.'
-        : 'La edad del alumno no corresponde al nivel y grado seleccionados.'
-    };
-  }
-
   const correo = generarCorreoConNombreCompleto(nombre, apellido, STUDENT_EMAIL_DOMAIN);
   if (!correo) {
     return {error: 'No se pudo generar un correo institucional válido a partir del nombre del alumno.'};

@@ -1,11 +1,13 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { randomBytes, scrypt, timingSafeEqual } = require('crypto');
 const { promisify } = require('util');
 const { pool, obtenerDatosDashboard, mysqlUnavailable } = require('./consultas');
 const { registrarAlumno } = require('./servicios/alumnos');
 const {generarCorreoPersonal} = require('./validaciones/personal');
+const {calcularEstadoEntrega} = require('./servicios/tareas');
 const {
   listarAsignaciones,
   obtenerListaAsignacion,
@@ -25,23 +27,44 @@ const SCREEN_NAMES = [
   'avisos', 'mensajes', 'perfil', 'seccion', 'reclamo', 'registro', 'matricula'
 ];
 const MODAL_GROUP_NAMES = [
-  'shared', 'matricula', 'registro', 'reclamo', 'seccion', 'tareas', 'mensajes',
-  'avisos', 'alumnos', 'perfil', 'horario', 'calificaciones'
+  'shared', 'matricula', 'reclamo', 'tareas', 'alumnos', 'calificaciones'
 ];
 const SESSION_COOKIE = 'academia_session';
 const SESSION_TTL = 8 * 60 * 60 * 1000;
 const sessions = new Map();
 
-const tablas = new Set([
-  'alumno', 'docente', 'curso', 'matricula', 'calificacion',
-  'asistencia', 'reclamo', 'respuesta_reclamo', 'pago', 'constancia', 'usuario', 'tarea'
-]);
-const claves = {
-  alumno: 'idAlumno', docente: 'idDocente', curso: 'nrcCurso',
-  matricula: 'idMatricula', calificacion: 'idCalificacion', asistencia: 'idAsistencia',
-  reclamo: 'idReclamo', respuesta_reclamo: 'idRespuesta', pago: 'idPago', constancia: 'idConstancia',
-  usuario: 'idUsuario', tarea: 'idTarea'
-};
+function preferredCompression(req) {
+  const encodings = new Map((req.headers['accept-encoding'] || '').toLowerCase().split(',').map(value => {
+    const [encoding, ...parameters] = value.trim().split(';');
+    const qualityParameter = parameters.find(parameter => parameter.trim().startsWith('q='));
+    const quality = qualityParameter ? Number.parseFloat(qualityParameter.trim().slice(2)) : 1;
+    return [encoding, Number.isFinite(quality) ? quality : 0];
+  }));
+  const quality = encoding => encodings.has(encoding)
+    ? encodings.get(encoding)
+    : (encodings.get('*') || 0);
+  return [
+    {encoding: 'br', quality: quality('br')},
+    {encoding: 'gzip', quality: quality('gzip')}
+  ].filter(option => option.quality > 0)
+    .sort((left, right) => right.quality - left.quality)[0]?.encoding || null;
+}
+
+function sendCompressed(req, res, status, headers, content, compressible = true) {
+  const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content);
+  const encoding = compressible && bytes.length >= 1024 ? preferredCompression(req) : null;
+  const responseHeaders = {...headers, Vary: 'Accept-Encoding'};
+  if (!encoding) {
+    res.writeHead(status, responseHeaders);
+    res.end(bytes);
+    return;
+  }
+  const compressed = encoding === 'br'
+    ? zlib.brotliCompressSync(bytes)
+    : zlib.gzipSync(bytes);
+  res.writeHead(status, {...responseHeaders, 'Content-Encoding': encoding});
+  res.end(compressed);
+}
 
 function json(res, status, body, headers = {}) {
   res.writeHead(status, {
@@ -65,29 +88,34 @@ function getSession(req) {
   }
   return session;
 }
-async function serveDashboard(res) {
+async function serveDashboard(req, res) {
   try {
-    let contenido = await fs.promises.readFile(path.join(VIEWS_DIR, 'dashboard.html'), 'utf8');
+    const contenido = await fs.promises.readFile(path.join(VIEWS_DIR, 'dashboard.html'), 'utf8');
+    const login = contenido
+      .replace(/<!-- SCREEN:[a-z]+ -->/g, '')
+      .replace('<!-- MODALS -->', '');
+    sendCompressed(req, res, 200, {'Content-Type': 'text/html; charset=utf-8'}, login);
+  } catch (error) {
+    console.error('No se pudo cargar la pantalla de acceso:', error);
+    json(res, 500, {error: 'No se pudo cargar la pantalla de acceso'});
+  }
+}
+async function servePortalFragments(req, res) {
+  try {
     const fragments = await Promise.all([
       ...SCREEN_NAMES.map(name => fs.promises.readFile(path.join(VIEWS_DIR, 'screens', `${name}.html`), 'utf8')),
       ...MODAL_GROUP_NAMES.map(name => fs.promises.readFile(path.join(VIEWS_DIR, 'modals', `${name}.html`), 'utf8'))
     ]);
-    SCREEN_NAMES.forEach((name, index) => {
-      const marker = `<!-- SCREEN:${name} -->`;
-      if (contenido.split(marker).length - 1 !== 1) throw new Error(`Marcador de pantalla inválido: ${name}`);
-      contenido = contenido.replace(marker, fragments[index]);
-    });
-    const modalMarker = '<!-- MODALS -->';
-    if (contenido.split(modalMarker).length - 1 !== 1) throw new Error('Marcador de modales inválido');
-    contenido = contenido.replace(modalMarker, fragments.slice(SCREEN_NAMES.length).join('\n'));
-    res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-    res.end(contenido);
+    const screens = fragments.slice(0, SCREEN_NAMES.length).join('\n');
+    const modals = fragments.slice(SCREEN_NAMES.length).join('\n');
+    const contenido = `<div id="portal-screen-fragments">${screens}</div><div id="portal-modal-fragments">${modals}</div>`;
+    sendCompressed(req, res, 200, {'Content-Type': 'text/html; charset=utf-8'}, contenido);
   } catch (error) {
-    console.error('No se pudo componer el dashboard:', error);
-    json(res, 500, {error: 'No se pudo cargar el dashboard'});
+    console.error('No se pudieron cargar las pantallas del portal:', error);
+    json(res, 500, {error: 'No se pudieron cargar las pantallas del portal'});
   }
 }
-function serveAsset(res, pathname) {
+function serveAsset(req, res, pathname) {
   const relativePath = pathname.replace(/^\/+/, '');
   const directorioPublico = path.join(PROJECT_ROOT, 'frontend', 'public');
   const archivo = path.normalize(path.join(directorioPublico, relativePath));
@@ -97,7 +125,8 @@ function serveAsset(res, pathname) {
     '.css': 'text/css; charset=utf-8',
     '.js': 'application/javascript; charset=utf-8',
     '.jpg': 'image/jpeg',
-    '.png': 'image/png'
+    '.png': 'image/png',
+    '.txt': 'text/plain; charset=utf-8'
   };
   const tipo = tipos[extension];
   if (!tipo) return json(res, 404, {error: 'Recurso no encontrado'});
@@ -106,8 +135,8 @@ function serveAsset(res, pathname) {
     const cacheControl = extension === '.jpg' || extension === '.png'
       ? 'public, max-age=31536000, immutable'
       : 'no-cache';
-    res.writeHead(200, {'Content-Type': tipo, 'Cache-Control': cacheControl});
-    res.end(contenido);
+    sendCompressed(req, res, 200, {'Content-Type': tipo, 'Cache-Control': cacheControl},
+      contenido, extension === '.css' || extension === '.js');
   });
 }
 function body(req) {
@@ -117,10 +146,6 @@ function body(req) {
     req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch (error) { reject(error); } });
     req.on('error', reject);
   });
-}
-function tableFrom(pathname) {
-  const value = pathname.replace(/^\/api\//, '').replace(/\/$/, '').replace(/-/g, '_');
-  return tablas.has(value) ? value : null;
 }
 async function hashPassword(password) {
   const salt = randomBytes(16);
@@ -151,24 +176,10 @@ function publicUser(user) {
     mustChangePassword: Boolean(user.debeCambiarContrasena)
   };
 }
-function canAccessPath(session, pathname, method) {
-  if (pathname === '/api/dashboard' && method === 'GET') return true;
-  if (pathname === '/api/alumno' && method === 'POST') return ['jefe', 'registrador'].includes(session.role);
-  if (pathname === '/api/personal' && method === 'POST') {
-    return ['jefe', 'registrador'].includes(session.role);
-  }
-  if (pathname.startsWith('/api/curso') || pathname.startsWith('/api/asignacion-docente') ||
-      pathname.startsWith('/api/anio-academico')) {
-    return session.role === 'jefe' ||
-      (session.role === 'teacher' && method === 'GET') ||
-      (session.role === 'registrador' && method === 'GET' &&
-        (pathname === '/api/curso' || pathname === '/api/anio-academico'));
-  }
-  if (pathname.startsWith('/api/asistencia') || pathname.startsWith('/api/calificacion')) {
-    return session.role === 'teacher' || (session.role === 'student' && method === 'GET');
-  }
-  if (pathname.startsWith('/api/matricula')) return session.role === 'jefe' && method === 'GET';
-  return false;
+function isValidIsoDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 async function hashLegacyPasswords() {
   const [accounts] = await pool.query(
@@ -190,10 +201,14 @@ async function request(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
     if ((url.pathname === '/' || url.pathname === '/dashboard.html') && req.method === 'GET') {
-      return serveDashboard(res);
+      return serveDashboard(req, res);
     }
-    if ((url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/') || url.pathname.startsWith('/images/')) && req.method === 'GET') {
-      return serveAsset(res, url.pathname);
+    if (url.pathname === '/portal-fragments.html' && req.method === 'GET') {
+      return servePortalFragments(req, res);
+    }
+    if ((url.pathname === '/robots.txt' || url.pathname.startsWith('/css/') ||
+         url.pathname.startsWith('/js/') || url.pathname.startsWith('/images/')) && req.method === 'GET') {
+      return serveAsset(req, res, url.pathname);
     }
     if (url.pathname === '/api/salud' && req.method === 'GET') {
       try {
@@ -263,6 +278,18 @@ async function request(req, res) {
       if (password.length < 10 || password.length > 128) {
         return json(res, 400, {error: 'La contraseña debe tener entre 10 y 128 caracteres.'});
       }
+      if (!session.mustChangePassword) {
+        const [accounts] = await pool.query(
+          'SELECT contrasena FROM usuario WHERE idUsuario = ? AND estado = \'activo\'',
+          [session.idUsuario]
+        );
+        if (!accounts.length || !(await verifyPassword(
+          String(credentials.currentPassword || ''),
+          accounts[0].contrasena
+        ))) {
+          return json(res, 401, {error: 'La contraseña actual es incorrecta.'});
+        }
+      }
       await pool.query(
         'UPDATE usuario SET contrasena = ?, debeCambiarContrasena = 0 WHERE idUsuario = ?',
         [await hashPassword(password), session.idUsuario]
@@ -283,16 +310,179 @@ async function request(req, res) {
         throw error;
       }
     }
+    if (url.pathname === '/api/reclamo' && req.method === 'POST') {
+      if (session.role !== 'student') {
+        return json(res, 403, {error: 'Solo los alumnos pueden registrar reclamos.'});
+      }
+      const data = await body(req);
+      const motivo = String(data.motivo || '').trim();
+      const tipo = String(data.tipo || '');
+      const descripcion = String(data.descripcion || '').trim();
+      const prioridad = String(data.prioridad || 'normal');
+      if (!motivo || motivo.length > 150 || descripcion.length > 500 ||
+          !['calificacion', 'asistencia', 'trato', 'administrativo', 'otro'].includes(tipo) ||
+          !['normal', 'alta', 'urgente'].includes(prioridad)) {
+        return json(res, 400, {error: 'Completa un asunto, tipo, prioridad y descripción válidos.'});
+      }
+      const [result] = await pool.query(
+        `INSERT INTO reclamo (idAlumno, fecha, motivo, tipo, descripcion, estado, prioridad)
+         VALUES (?, CURDATE(), ?, ?, ?, 'pendiente', ?)`,
+        [session.idAlumno, motivo, tipo, descripcion, prioridad]
+      );
+      return json(res, 201, {
+        id: result.insertId,
+        motivo,
+        tipo,
+        descripcion,
+        prioridad,
+        fecha: new Date().toISOString().slice(0, 10),
+        estado: 'pendiente'
+      });
+    }
+    const claimMatch = /^\/api\/reclamo\/(\d+)$/.exec(url.pathname);
+    if (claimMatch && req.method === 'PUT') {
+      if (!['jefe', 'teacher'].includes(session.role)) {
+        return json(res, 403, {error: 'Tu rol no puede gestionar reclamos.'});
+      }
+      const claimId = Number(claimMatch[1]);
+      const [claims] = await pool.query(
+        `SELECT r.estado
+         FROM reclamo r
+         WHERE r.idReclamo = ?
+           AND (? = 'jefe' OR EXISTS (
+             SELECT 1
+             FROM matricula m
+             INNER JOIN asignacion_docente ad
+               ON ad.idAsignacion = m.idAsignacion AND ad.estado = 'activa'
+             WHERE m.idAlumno = r.idAlumno AND m.estado = 'activa'
+               AND ad.idDocente = ?
+           ))`,
+        [claimId, session.role, session.idDocente]
+      );
+      if (!claims.length) return json(res, 404, {error: 'No se encontró el reclamo en tu ámbito de atención.'});
+      const nextState = claims[0].estado === 'pendiente'
+        ? 'en_revision'
+        : claims[0].estado === 'en_revision' ? 'atendido' : null;
+      if (!nextState) return json(res, 409, {error: 'El reclamo ya está resuelto.'});
+      const [result] = await pool.query(
+        `UPDATE reclamo
+         SET estado = ?, fechaAtencion = CASE WHEN ? = 'atendido' THEN CURDATE() ELSE fechaAtencion END
+         WHERE idReclamo = ? AND estado = ?`,
+        [nextState, nextState, claimId, claims[0].estado]
+      );
+      if (!result.affectedRows) return json(res, 409, {error: 'El reclamo cambió; actualiza la lista e inténtalo de nuevo.'});
+      return json(res, 200, {id: claimId, estado: nextState});
+    }
+    if (url.pathname === '/api/tarea' && req.method === 'POST') {
+      if (session.role !== 'teacher') return json(res, 403, {error: 'Solo el maestro puede publicar tareas.'});
+      const data = await body(req);
+      const titulo = String(data.titulo || '').trim();
+      const tipo = String(data.tipo || 'Tarea').trim();
+      const descripcion = String(data.descripcion || '').trim();
+      const idAsignacion = Number(data.idAsignacion);
+      const fechaEntrega = String(data.fechaEntrega || '');
+      const fechaParts = fechaEntrega.split('-').map(Number);
+      const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fechaEntrega) &&
+        fechaParts.length === 3 &&
+        new Date(Date.UTC(fechaParts[0], fechaParts[1] - 1, fechaParts[2])).toISOString().slice(0, 10) === fechaEntrega;
+      if (!titulo || titulo.length > 180 || !['Tarea', 'Examen', 'Proyecto', 'Exposicion'].includes(tipo) ||
+          !Number.isInteger(idAsignacion) || idAsignacion <= 0 || !fechaValida || descripcion.length > 2000) {
+        return json(res, 400, {error: 'Completa el título, tipo, año/sección y una fecha límite válida.'});
+      }
+      const [assignments] = await pool.query(
+        `SELECT idAsignacion, nrcCurso FROM asignacion_docente
+         WHERE idAsignacion = ? AND idDocente = ? AND estado = 'activa'`,
+        [idAsignacion, session.idDocente]
+      );
+      if (!assignments.length) return json(res, 404, {error: 'No se encontró una asignación académica propia activa.'});
+      const [result] = await pool.query(
+        `INSERT INTO tarea
+           (titulo, nrcCurso, idAsignacion, fechaAsignacion, fechaEntrega, tipo, estado, descripcion)
+         VALUES (?, ?, ?, CURDATE(), ?, ?, 'pendiente', ?)`,
+        [titulo, assignments[0].nrcCurso, idAsignacion, fechaEntrega, tipo, descripcion || null]
+      );
+      return json(res, 201, {id: result.insertId, mensaje: 'Tarea publicada.'});
+    }
+    const taskAction = /^\/api\/tarea\/(\d+)\/(entregas|entrega)$/.exec(url.pathname);
+    if (taskAction && taskAction[2] === 'entregas' && req.method === 'GET') {
+      if (session.role !== 'teacher') return json(res, 403, {error: 'Solo el maestro puede consultar las entregas.'});
+      const [tasks] = await pool.query(
+        `SELECT t.idTarea, t.titulo, t.fechaEntrega,
+                DATE_FORMAT(t.fechaEntrega, '%Y-%m-%d') AS fechaLimite,
+                DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS fechaActual,
+                ad.idAsignacion
+         FROM tarea t
+         INNER JOIN asignacion_docente ad ON ad.idAsignacion = t.idAsignacion
+         WHERE t.idTarea = ? AND ad.idDocente = ? AND ad.estado = 'activa'`,
+        [Number(taskAction[1]), session.idDocente]
+      );
+      if (!tasks.length) return json(res, 404, {error: 'No se encontró la tarea en tus asignaciones.'});
+      const [students] = await pool.query(
+        `SELECT a.idAlumno, a.nombre, a.apellido, et.fechaEntregaReal,
+                DATE_FORMAT(t.fechaEntrega, '%Y-%m-%d') AS fechaLimite,
+                DATE_FORMAT(et.fechaEntregaReal, '%Y-%m-%d') AS fechaEntregaRealDia,
+                DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS fechaActual
+         FROM tarea t
+         INNER JOIN matricula m
+           ON m.idAsignacion = t.idAsignacion AND m.estado = 'activa'
+         INNER JOIN alumno a ON a.idAlumno = m.idAlumno
+         LEFT JOIN entrega_tarea et
+           ON et.idTarea = t.idTarea AND et.idAlumno = m.idAlumno
+         WHERE t.idTarea = ?
+         ORDER BY a.apellido, a.nombre`,
+        [Number(taskAction[1])]
+      );
+      return json(res, 200, {
+        tarea: tasks[0],
+        alumnos: students.map(student => ({
+          ...student,
+          estadoAlumno: calcularEstadoEntrega({
+            fechaLimite: student.fechaLimite,
+            fechaEntregaReal: student.fechaEntregaRealDia,
+            fechaActual: student.fechaActual
+          })
+        }))
+      });
+    }
+    if (taskAction && taskAction[2] === 'entrega' && req.method === 'POST') {
+      if (session.role !== 'student') return json(res, 403, {error: 'Solo el alumno asignado puede entregar esta tarea.'});
+      const [tasks] = await pool.query(
+        `SELECT t.idTarea
+         FROM tarea t
+         INNER JOIN matricula m
+           ON m.idAsignacion = t.idAsignacion AND m.idAlumno = ? AND m.estado = 'activa'
+         INNER JOIN asignacion_docente ad
+           ON ad.idAsignacion = m.idAsignacion AND ad.estado = 'activa'
+         WHERE t.idTarea = ?`,
+        [session.idAlumno, Number(taskAction[1])]
+      );
+      if (!tasks.length) return json(res, 404, {error: 'No se encontró la tarea en tus asignaciones activas.'});
+      await pool.query(
+        `INSERT INTO entrega_tarea (idTarea, idAlumno, fechaEntregaReal)
+         VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE fechaEntregaReal = COALESCE(fechaEntregaReal, CURRENT_TIMESTAMP)`,
+        [Number(taskAction[1]), session.idAlumno]
+      );
+      return json(res, 200, {mensaje: 'La tarea quedó marcada como entregada.'});
+    }
     if (url.pathname === '/api/alumno' && req.method === 'POST') {
       if (!['jefe', 'registrador'].includes(session.role)) {
         return json(res, 403, {error: 'Tu rol no tiene permiso para registrar alumnos.'});
       }
       try {
-        const result = await registrarAlumno(pool, await body(req));
+        const temporaryPassword = randomBytes(12).toString('hex');
+        const result = await registrarAlumno(pool, await body(req), {
+          passwordHash: await hashPassword(temporaryPassword)
+        });
         if (result.status) {
           return json(res, result.status, {error: result.error});
         }
-        return json(res, 201, {id: result.id, correo: result.correo, mensaje: 'Alumno registrado.'});
+        return json(res, 201, {
+          id: result.id,
+          correo: result.correo,
+          contrasenaTemporal: temporaryPassword,
+          mensaje: 'Alumno registrado. Debe cambiar la contraseña al iniciar sesión.'
+        });
       } catch (error) {
         if (mysqlUnavailable(error)) {
           return json(res, 503, {error: 'Base de datos no disponible.'});
@@ -305,6 +495,8 @@ async function request(req, res) {
       const role = String(data.rol || '');
       const name = String(data.nombre || '').trim();
       const surname = String(data.apellido || '').trim();
+      const dni = String(data.dni || '').trim();
+      const phone = String(data.telefono || '').trim();
       const teacherLevel = String(data.nivel || '').trim();
       if (!['teacher', 'registrador'].includes(role)) return json(res, 400, {error: 'El rol de personal no es válido.'});
       if (session.role !== 'jefe' &&
@@ -314,15 +506,15 @@ async function request(req, res) {
       if (!name || !surname) {
         return json(res, 400, {error: 'Nombres y apellidos son obligatorios.'});
       }
+      if (!/^\d{8}$/.test(dni) || (phone && !/^\d{9}$/.test(phone))) {
+        return json(res, 400, {error: 'Ingresa un DNI de 8 dígitos y, si corresponde, un teléfono de 9 dígitos.'});
+      }
       if (role === 'teacher' && !['primaria', 'secundaria'].includes(teacherLevel)) {
         return json(res, 400, {error: 'Selecciona Primaria o Secundaria para el docente.'});
       }
       const email = generarCorreoPersonal(name, surname);
       if (!email) return json(res, 400, {error: 'No se pudo generar un correo válido con el nombre y apellido proporcionados.'});
-      const defaultPassword = process.env.PERSONAL_DEFAULT_PASSWORD;
-      if (!defaultPassword || defaultPassword.length < 10) {
-        return json(res, 503, {error: 'Configura PERSONAL_DEFAULT_PASSWORD con al menos 10 caracteres antes de registrar personal.'});
-      }
+      const temporaryPassword = randomBytes(12).toString('hex');
       const connection = await pool.getConnection();
       try {
         await connection.beginTransaction();
@@ -338,6 +530,19 @@ async function request(req, res) {
         if (existingEmails.length) {
           await connection.rollback();
           return json(res, 409, {error: `El correo generado ${email} ya está registrado.`});
+        }
+        const [existingDnis] = await connection.query(
+          `SELECT dni FROM alumno WHERE dni = ?
+           UNION ALL
+           SELECT dni FROM usuario WHERE dni = ?
+           UNION ALL
+           SELECT dni FROM docente WHERE dni = ?
+           LIMIT 1`,
+          [dni, dni, dni]
+        );
+        if (existingDnis.length) {
+          await connection.rollback();
+          return json(res, 409, {error: 'El DNI ya está registrado.'});
         }
         let idDocente = null;
         if (role === 'teacher') {
@@ -378,16 +583,17 @@ async function request(req, res) {
             }
           }
           const [teacher] = await connection.query(
-            'INSERT INTO docente (nombre, apellido, nivel, correo, telefono, nrcCurso, estado) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [name, surname, teacherLevel, email, data.telefono || null, teacherCourseId, 'activo']
+            'INSERT INTO docente (nombre, apellido, dni, nivel, correo, telefono, nrcCurso, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [name, surname, dni, teacherLevel, email, phone || null, teacherCourseId, 'activo']
           );
           idDocente = teacher.insertId;
         }
         const [account] = await connection.query(
           `INSERT INTO usuario
-             (correo, contrasena, nombre, rol, idDocente, estado, debeCambiarContrasena)
-           VALUES (?, ?, ?, ?, ?, 'activo', 1)`,
-          [email, await hashPassword(defaultPassword), `${name} ${surname}`, role, idDocente]
+             (correo, contrasena, nombre, rol, idDocente, dni, telefono, estado, debeCambiarContrasena)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'activo', 1)`,
+          [email, await hashPassword(temporaryPassword), `${name} ${surname}`, role, idDocente,
+            dni, phone || null]
         );
         if (role === 'teacher') {
           for (const assignment of data.asignaciones) {
@@ -408,6 +614,7 @@ async function request(req, res) {
         return json(res, 201, {
           id: account.insertId,
           correo: email,
+          contrasenaTemporal: temporaryPassword,
           mensaje: 'Personal registrado. Debe cambiar la contraseña al iniciar sesión.'
         });
       } catch (error) {
@@ -415,6 +622,10 @@ async function request(req, res) {
         if (error.code === 'ER_DUP_ENTRY' &&
             String(error.message).includes('uq_asignacion_docente_oferta')) {
           return json(res, 409, {error: 'El docente ya está asignado a ese curso, grado, sección y periodo.'});
+        }
+        if (error.code === 'ER_DUP_ENTRY' &&
+            /uq_(docente|usuario)_dni/.test(String(error.message))) {
+          return json(res, 409, {error: 'El DNI ya está registrado.'});
         }
         if (error.code === 'ER_DUP_ENTRY') return json(res, 409, {error: 'El correo ya está registrado.'});
         throw error;
@@ -445,8 +656,8 @@ async function request(req, res) {
           `SELECT ad.idAsignacion, c.nrcCurso, c.nombreCurso, d.idDocente,
                   CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
            FROM asignacion_docente ad
-           INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
-           INNER JOIN docente d ON d.idDocente = ad.idDocente
+           INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso AND c.estado = 'activo'
+           INNER JOIN docente d ON d.idDocente = ad.idDocente AND d.estado = 'activo'
            WHERE ad.nivel = ? AND d.nivel = ad.nivel
              AND ad.grado = ? AND ad.seccion = ?
              AND ad.periodoAcademico = ? AND ad.estado = 'activa'
@@ -523,13 +734,19 @@ async function request(req, res) {
       if (session.role !== 'jefe') return json(res, 403, {error: 'Solo el jefe académico puede gestionar años académicos.'});
       const data = await body(req);
       const periodo = String(data.periodoAcademico || '').trim();
+      const fechaInicio = String(data.fechaInicio || '').trim();
+      const fechaFin = String(data.fechaFin || '').trim();
       if (!/^\d{4}-(I|II)$/.test(periodo)) return json(res, 400, {error: 'El periodo debe tener formato AAAA-I o AAAA-II.'});
+      if (!isValidIsoDate(fechaInicio) ||
+          (fechaFin && (!isValidIsoDate(fechaFin) || fechaFin < fechaInicio))) {
+        return json(res, 400, {error: 'Ingresa una fecha de inicio válida y una fecha de fin posterior o igual (opcional).'});
+      }
       const connection = await pool.getConnection();
       try {
         await connection.beginTransaction();
         await connection.query(
           'INSERT INTO anio_academico (periodoAcademico, estado, fechaInicio, fechaFin) VALUES (?, ?, ?, ?)',
-          [periodo, 'activo', data.fechaInicio || null, data.fechaFin || null]
+          [periodo, 'activo', fechaInicio, fechaFin || null]
         );
         const [result] = await connection.query(
           `INSERT INTO asignacion_docente
@@ -555,6 +772,27 @@ async function request(req, res) {
       } finally {
         connection.release();
       }
+    }
+    const academicPeriodMatch = /^\/api\/anio-academico\/(\d{4}-(?:I|II))$/.exec(url.pathname);
+    if (academicPeriodMatch && req.method === 'PUT') {
+      if (session.role !== 'jefe') return json(res, 403, {error: 'Solo el jefe académico puede gestionar años académicos.'});
+      const data = await body(req);
+      const fechaInicio = String(data.fechaInicio || '').trim();
+      const fechaFin = String(data.fechaFin || '').trim();
+      if (!isValidIsoDate(fechaInicio) ||
+          (fechaFin && (!isValidIsoDate(fechaFin) || fechaFin < fechaInicio))) {
+        return json(res, 400, {error: 'Ingresa una fecha de inicio válida y una fecha de fin posterior o igual (opcional).'});
+      }
+      const [periods] = await pool.query(
+        'SELECT periodoAcademico FROM anio_academico WHERE periodoAcademico = ?',
+        [academicPeriodMatch[1]]
+      );
+      if (!periods.length) return json(res, 404, {error: 'No se encontró el periodo académico.'});
+      await pool.query(
+        'UPDATE anio_academico SET fechaInicio = ?, fechaFin = ? WHERE periodoAcademico = ?',
+        [fechaInicio, fechaFin || null, academicPeriodMatch[1]]
+      );
+      return json(res, 200, {mensaje: 'Fechas del periodo actualizadas.'});
     }
     if (url.pathname === '/api/asignacion-docente' && req.method === 'GET') {
       if (!['jefe', 'teacher'].includes(session.role)) return json(res, 403, {error: 'Tu rol no puede consultar asignaciones.'});
@@ -656,7 +894,8 @@ async function request(req, res) {
       const student = students[0];
       const [periods] = await pool.query(
         `SELECT periodoAcademico FROM anio_academico
-         WHERE estado = 'activo' ORDER BY periodoAcademico DESC`
+         WHERE estado = 'activo' AND fechaInicio IS NOT NULL
+         ORDER BY periodoAcademico DESC`
       );
       const requestedPeriod = url.searchParams.get('periodo');
       const period = requestedPeriod || (periods[0] && periods[0].periodoAcademico) || '';
@@ -676,8 +915,8 @@ async function request(req, res) {
         `SELECT ad.idAsignacion, ad.nrcCurso, c.nombreCurso, ad.idDocente,
                 CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
          FROM asignacion_docente ad
-         INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso
-         INNER JOIN docente d ON d.idDocente = ad.idDocente
+         INNER JOIN curso c ON c.nrcCurso = ad.nrcCurso AND c.estado = 'activo'
+         INNER JOIN docente d ON d.idDocente = ad.idDocente AND d.estado = 'activo'
          WHERE ad.nivel = ? AND d.nivel = ad.nivel
            AND ad.grado = ? AND ad.seccion = ?
            AND ad.periodoAcademico = ? AND ad.estado = 'activa'
@@ -685,6 +924,7 @@ async function request(req, res) {
              SELECT 1 FROM matricula m
              WHERE m.idAlumno = ? AND m.nrcCurso = ad.nrcCurso
                AND m.periodoAcademico = ad.periodoAcademico
+               AND m.estado = 'activa'
            )
          ORDER BY c.nombreCurso, d.apellido, d.nombre`,
         [student.nivel, student.grado, student.seccion, period, session.idAlumno]
@@ -726,47 +966,36 @@ async function request(req, res) {
       if (!['activa', 'retirada'].includes(status)) {
         return json(res, 400, {error: 'El estado debe ser activa o retirada.'});
       }
-      const [result] = await pool.query(
-        'UPDATE matricula SET estado = ? WHERE idMatricula = ?',
-        [status, Number(enrollmentMatch[1])]
+      const [rows] = await pool.query(
+        `SELECT idMatricula, idAlumno, nrcCurso, idAsignacion, periodoAcademico,
+                nivel, grado, seccion, modalidad, estado
+         FROM matricula WHERE idMatricula = ?`,
+        [Number(enrollmentMatch[1])]
       );
-      if (!result.affectedRows) return json(res, 404, {error: 'No se encontró la matrícula.'});
+      const enrollment = rows[0];
+      if (!enrollment) return json(res, 404, {error: 'No se encontró la matrícula.'});
+      if (status === 'activa' && enrollment.estado !== 'activa') {
+        const result = await registrarMatricula(pool, {
+          idAlumno: enrollment.idAlumno,
+          nivel: enrollment.nivel,
+          grado: enrollment.grado,
+          seccion: enrollment.seccion,
+          periodoAcademico: enrollment.periodoAcademico,
+          modalidad: enrollment.modalidad,
+          cursos: [{nrcCurso: enrollment.nrcCurso, idAsignacion: enrollment.idAsignacion}]
+        });
+        if (result.status) return json(res, result.status, {error: result.error});
+        return json(res, 200, {mensaje: 'Matrícula reactivada tras validar la oferta.', ...result});
+      }
+      if (status === 'retirada' && enrollment.estado !== 'retirada') {
+        await pool.query(
+          "UPDATE matricula SET estado = 'retirada' WHERE idMatricula = ? AND estado = 'activa'",
+          [Number(enrollmentMatch[1])]
+        );
+      }
       return json(res, 200, {mensaje: 'Estado de matrícula actualizado.', estado: status});
     }
-    if (!canAccessPath(session, url.pathname, req.method)) {
-      return json(res, 403, {error: 'Tu rol no tiene permiso para realizar esta operación.'});
-    }
-    const tabla = tableFrom(url.pathname);
-    if (!tabla) return json(res, 404, {error: 'Ruta no encontrada'});
-    if (tabla === 'matricula' && session.role !== 'jefe') {
-      return json(res, 403, {error: 'Tu rol no tiene permiso para acceder a matrículas.'});
-    }
-
-    if (req.method === 'GET') {
-      try {
-        const limite = Math.min(Number(url.searchParams.get('limite') || 100), 500);
-        const [rows] = await pool.query(`SELECT * FROM \`${tabla}\` ORDER BY \`${claves[tabla]}\` DESC LIMIT ?`, [limite]);
-        return json(res, 200, rows);
-      } catch (error) {
-        if (mysqlUnavailable(error)) return json(res, 503, {error: 'Base de datos no disponible.'});
-        throw error;
-      }
-    }
-    if (req.method === 'POST') {
-      try {
-        const data = await body(req);
-        const columnas = Object.keys(data).filter(key => key !== claves[tabla] && /^[A-Za-z][A-Za-z0-9]*$/.test(key));
-        if (!columnas.length) return json(res, 400, {error: 'No hay campos para insertar'});
-        const valores = columnas.map(key => data[key]);
-        const marcas = columnas.map(() => '?').join(', ');
-        const [result] = await pool.query(`INSERT INTO \`${tabla}\` (${columnas.map(key => `\`${key}\``).join(', ')}) VALUES (${marcas})`, valores);
-        return json(res, 201, {id: result.insertId, mensaje: 'Registro creado'});
-      } catch (error) {
-        if (mysqlUnavailable(error)) return json(res, 200, {ok: false, fallback: true, mensaje: 'MySQL no disponible; la operación se guardó solo en modo local.'});
-        throw error;
-      }
-    }
-    return json(res, 405, {error: 'Metodo no permitido'});
+    return json(res, 404, {error: 'Ruta no encontrada'});
   } catch (error) {
     if (mysqlUnavailable(error)) {
       return json(res, 503, {error: 'Base de datos no disponible.'});

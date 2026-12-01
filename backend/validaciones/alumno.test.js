@@ -39,9 +39,14 @@ test('rechaza DNI y teléfonos con longitud o caracteres inválidos', () => {
   assert.match(validarAlumno({...alumnoValido, apoderadoTelefono: '91234567A'}).error, /teléfono del apoderado/);
 });
 
-test('rechaza fechas inexistentes y alumnos menores de seis años', () => {
+test('rechaza fechas inexistentes y valida la edad al matricular según el periodo', () => {
   assert.match(validarAlumno({...alumnoValido, fechaNacimiento: '2021-02-29'}).error, /fecha de nacimiento/);
-  assert.match(validarAlumno({...alumnoValido, fechaNacimiento: '2022-01-01'}).error, /edad/);
+  assert.equal(validarAlumno({
+    ...alumnoValido,
+    nivel:'primaria',
+    grado:1,
+    fechaNacimiento:'2022-01-01'
+  }).error, undefined);
 });
 
 test('valida la edad permitida por nivel y grado', () => {

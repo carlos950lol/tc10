@@ -23,14 +23,14 @@ body{font-family:var(--font);background:var(--cream);color:var(--navy);min-heigh
 /* LOGIN */
 #login-screen.active{display:grid;grid-template-columns:minmax(220px,1fr) minmax(340px,430px) minmax(300px,1fr);grid-template-areas:"art form credentials";background:var(--navy);align-items:stretch}
 .login-art{grid-area:art;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(24px,5vw,56px);min-width:0;min-height:100vh}
-.login-art-bg{position:absolute;inset:0;background:url("/images/login-campus-v1.jpg") center center/cover no-repeat}
+.login-art-bg{position:absolute;inset:0;background:url("/images/login-campus-v3.jpg") center center/cover no-repeat}
 .login-art-grid{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(10,15,50,.45) 0%,rgba(10,15,50,.6) 100%)}
 .login-art-content{position:relative;z-index:2}
 .login-art-quote{font-family:var(--fd);font-size:clamp(20px,2.4vw,28px);font-weight:700;color:#fff;line-height:1.35;margin-bottom:12px;max-width:380px}
 .login-art-sub{font-size:14px;color:rgba(255,255,255,.75);max-width:340px;line-height:1.6}
 .login-form-side{grid-area:form;width:100%;min-width:0;background:var(--white);display:flex;align-items:center;justify-content:center;padding:clamp(32px,5vh,56px) clamp(20px,3vw,40px)}
 .login-art2{grid-area:credentials;position:relative;overflow:hidden;min-width:0;background:var(--navy);display:flex;align-items:center;justify-content:center;padding:clamp(20px,3vw,44px)}
-.login-art2-bg{position:absolute;inset:0;background:url("/images/login-classroom-v1.jpg") center center/cover no-repeat}
+.login-art2-bg{position:absolute;inset:0;background:url("/images/login-classroom-v2.jpg") center center/cover no-repeat}
 .login-art2-overlay{position:absolute;inset:0;background:linear-gradient(to right,rgba(10,15,50,.3) 0%,rgba(10,15,50,.15) 100%)}
 .login-form-inner{width:100%;max-width:400px}
 .login-credentials-inner{position:relative;z-index:2;width:100%;max-width:380px}
@@ -211,6 +211,7 @@ tr:hover td{background:#f8fafc}
 /* TASKS */
 .task-item{padding:12px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px}
 .task-item:last-child{border-bottom:none}
+.task-item-button{width:100%;background:var(--white);border:0;text-align:left;cursor:pointer;font:inherit}.task-item-button:hover{background:var(--cream)}
 .task-check{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .2s}
 .task-check.editable{cursor:pointer}.task-check.editable:hover{border-color:var(--success)}
 .task-check.done{background:var(--success);border-color:var(--success)}

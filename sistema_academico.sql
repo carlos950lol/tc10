@@ -14,6 +14,7 @@ USE sistema_academico;
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS
     promedio,
+    entrega_tarea,
     asignacion_docente,
     respuesta_reclamo,
     apoderado,
@@ -70,7 +71,7 @@ CREATE TABLE IF NOT EXISTS apoderado (
     observaciones VARCHAR(255) NULL,
     PRIMARY KEY (idApoderado),
     UNIQUE KEY uq_apoderado_alumno (idAlumno),
-    UNIQUE KEY uq_apoderado_dni (dni),
+    KEY idx_apoderado_dni (dni),
     CONSTRAINT fk_apoderado_alumno FOREIGN KEY (idAlumno)
         REFERENCES alumno (idAlumno)
         ON UPDATE CASCADE ON DELETE CASCADE
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS docente (
     idDocente INT NOT NULL AUTO_INCREMENT,
     nombre VARCHAR(100) NOT NULL,
     apellido VARCHAR(100) NOT NULL,
+    dni VARCHAR(15) NULL,
     nivel ENUM('primaria', 'secundaria') NOT NULL,
     especialidad VARCHAR(100) NULL,
     correo VARCHAR(150) NULL,
@@ -88,7 +90,8 @@ CREATE TABLE IF NOT EXISTS docente (
     nrcCurso INT NOT NULL,
     estado VARCHAR(20) NULL DEFAULT 'activo',
     PRIMARY KEY (idDocente),
-    UNIQUE KEY uq_docente_correo (correo)
+    UNIQUE KEY uq_docente_correo (correo),
+    UNIQUE KEY uq_docente_dni (dni)
 ) ENGINE=InnoDB;
 
 -- Cursos academicos disponibles.
@@ -189,6 +192,7 @@ CREATE TABLE IF NOT EXISTS reclamo (
     idAlumno INT NOT NULL,
     fecha DATE NOT NULL,
     motivo VARCHAR(150) NOT NULL,
+    tipo VARCHAR(30) NOT NULL DEFAULT 'academico',
     descripcion VARCHAR(500) NULL,
     estado VARCHAR(30) NOT NULL DEFAULT 'pendiente',
     fechaAtencion DATE NULL,
@@ -263,10 +267,13 @@ CREATE TABLE IF NOT EXISTS usuario (
     rol ENUM('teacher', 'student', 'jefe', 'registrador') NOT NULL,
     idAlumno INT NULL,
     idDocente INT NULL,
+    dni VARCHAR(15) NULL,
+    telefono VARCHAR(20) NULL,
     estado VARCHAR(20) NOT NULL DEFAULT 'activo',
     debeCambiarContrasena TINYINT(1) NOT NULL DEFAULT 1,
     PRIMARY KEY (idUsuario),
     UNIQUE KEY uq_usuario_correo (correo),
+    UNIQUE KEY uq_usuario_dni (dni),
     CONSTRAINT fk_usuario_alumno FOREIGN KEY (idAlumno) REFERENCES alumno (idAlumno)
         ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_usuario_docente FOREIGN KEY (idDocente) REFERENCES docente (idDocente)
@@ -278,15 +285,30 @@ CREATE TABLE IF NOT EXISTS tarea (
     idTarea INT NOT NULL AUTO_INCREMENT,
     titulo VARCHAR(180) NOT NULL,
     nrcCurso INT NULL,
+    idAsignacion INT NULL,
     fechaAsignacion DATE NOT NULL,
     fechaEntrega DATE NOT NULL,
     tipo VARCHAR(50) NOT NULL DEFAULT 'Tarea',
+    descripcion TEXT NULL,
     estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
     color VARCHAR(20) NULL DEFAULT '#4F46E5',
     PRIMARY KEY (idTarea),
     KEY idx_tarea_curso (nrcCurso),
+    KEY idx_tarea_asignacion (idAsignacion),
     CONSTRAINT fk_tarea_curso FOREIGN KEY (nrcCurso) REFERENCES curso (nrcCurso)
         ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS entrega_tarea (
+    idTarea INT NOT NULL,
+    idAlumno INT NOT NULL,
+    fechaEntregaReal DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (idTarea, idAlumno),
+    KEY idx_entrega_tarea_alumno (idAlumno),
+    CONSTRAINT fk_entrega_tarea_tarea FOREIGN KEY (idTarea)
+        REFERENCES tarea (idTarea) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_entrega_tarea_alumno FOREIGN KEY (idAlumno)
+        REFERENCES alumno (idAlumno) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- El modelo queda listo para Database > Reverse Engineer en Workbench.
@@ -532,7 +554,8 @@ INSERT IGNORE INTO usuario (idUsuario, correo, contrasena, nombre, rol, idAlumno
 (3, 'jefe@acadecam.edu.pe', 'scrypt$d2261a053b8b5db9d84ff928da5ac97f$a56bb591f5467bccc0cff0fdc9dd83e8453f006c2eb18f139717f0265f55337b56889d5a21495ccdf473440b371578159d3f089f11d201ecc7dab22edaac154e', 'Jefe Academico', 'jefe', NULL, NULL, 'activo'),
 (4, 'registrador@acadecam.edu.pe', 'scrypt$aa8e6a86f974f95898ed5611d7bf3411$7aa9c342e027d16482833db2142f21d19178b70f31bc45df81cdf3f5daa4be6d213814df1db3e97db42d447a2e311f383063de0b1b5ee45c90461320f3b8a0b3', 'Registrador', 'registrador', NULL, NULL, 'activo');
 
-SET @clave_inicial := 'scrypt$2440792dbd71407ab550d9305ad4160b$c93d0dc3b94bd094d6142b1c3ae2a6d6a8e5bbbb9ce26dda9a0bfe72a282c1476b9d5f321ad778da400541d345d65ec5c93c67662b4a95838006b272a4453f2a';
+-- Clave de prueba para las cuentas precargadas; se exige cambiarla al iniciar sesion.
+SET @clave_inicial := 'scrypt$86748a4fff46eaf3bb52932d13adcf1f$108c12e3ff3731855847fd6b1e263e772c1304894a011d47b680879afcc5e0fbf2d6f6bd2caec3d5c995da5d1f50eb305b843af5cb9d16f07a7b5223dd58137d';
 SET @nuevo_alumno := 1;
 WHILE @nuevo_alumno <= 120 DO
     SET @nombre_alumno := ELT(
@@ -664,6 +687,11 @@ CREATE TABLE IF NOT EXISTS asignacion_docente (
     )
 ) ENGINE=InnoDB;
 
+ALTER TABLE tarea
+    ADD CONSTRAINT fk_tarea_asignacion
+        FOREIGN KEY (idAsignacion) REFERENCES asignacion_docente (idAsignacion)
+        ON UPDATE CASCADE ON DELETE SET NULL;
+
 ALTER TABLE matricula
     ADD KEY idx_matricula_asignacion (idAsignacion),
     ADD CONSTRAINT fk_matricula_asignacion
@@ -683,6 +711,36 @@ CROSS JOIN (
 ) grupos
 WHERE d.estado = 'activo'
   AND d.nivel = grupos.nivel;
+
+UPDATE tarea t
+INNER JOIN (
+    SELECT nrcCurso, MIN(idAsignacion) AS idAsignacion
+    FROM asignacion_docente
+    WHERE estado = 'activa'
+    GROUP BY nrcCurso
+) ad ON ad.nrcCurso = t.nrcCurso
+SET t.idAsignacion = ad.idAsignacion
+WHERE t.idAsignacion IS NULL
+  AND t.idTarea > 0;
+
+INSERT INTO tarea (titulo, nrcCurso, idAsignacion, fechaAsignacion, fechaEntrega, tipo, descripcion, estado, color)
+SELECT t.titulo, t.nrcCurso, ad.idAsignacion, t.fechaAsignacion, t.fechaEntrega,
+       t.tipo, t.descripcion, t.estado, t.color
+FROM tarea t
+INNER JOIN asignacion_docente origen ON origen.idAsignacion = t.idAsignacion
+INNER JOIN asignacion_docente ad
+    ON ad.nrcCurso = origen.nrcCurso
+   AND ad.estado = 'activa'
+   AND ad.idAsignacion <> origen.idAsignacion
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM tarea copia
+    WHERE copia.idAsignacion = ad.idAsignacion
+      AND copia.titulo = t.titulo
+      AND copia.fechaAsignacion = t.fechaAsignacion
+      AND copia.fechaEntrega = t.fechaEntrega
+      AND copia.tipo = t.tipo
+);
 
 INSERT INTO matricula
     (idAlumno, nrcCurso, idAsignacion, fecha, periodoAcademico, nivel, grado, seccion, estado, modalidad, fechaRegistro)
@@ -717,7 +775,8 @@ WHERE correo IN (
     'alumno@acadecam.edu.pe',
     'jefe@acadecam.edu.pe',
     'registrador@acadecam.edu.pe'
-);
+)
+  AND idUsuario > 0;
 
 ALTER TABLE calificacion
     ADD COLUMN idDocente INT NULL,
@@ -759,7 +818,8 @@ INNER JOIN asignacion_docente ad
 SET cal.idDocente = ad.idDocente,
     cal.periodoAcademico = ad.periodoAcademico
 WHERE cal.idDocente IS NULL
-  AND cal.periodoAcademico IS NULL;
+  AND cal.periodoAcademico IS NULL
+  AND cal.idCalificacion > 0;
 
 -- Completa hasta tres evaluaciones demo por matrícula sin reemplazar notas existentes.
 INSERT INTO calificacion
@@ -841,7 +901,8 @@ INNER JOIN asignacion_docente ad
 SET att.idDocente = ad.idDocente,
     att.periodoAcademico = ad.periodoAcademico
 WHERE att.idDocente IS NULL
-  AND att.periodoAcademico IS NULL;
+  AND att.periodoAcademico IS NULL
+  AND att.idAsistencia > 0;
 
 CREATE TABLE IF NOT EXISTS promedio (
     idPromedio INT NOT NULL AUTO_INCREMENT,
