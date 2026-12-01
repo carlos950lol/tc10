@@ -148,4 +148,12 @@ async function doLogin(){
   void Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]).catch(showPortalLoadError);
   showLoadingScreen(()=>{ void initPortal().catch(showPortalLoadError); });
 }
-document.getElementById('login-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+document.getElementById('login-pass').addEventListener('keydown',event=>{
+  if(event.key!=='Enter')return;
+  void doLogin().catch(error=>{
+    console.error('No se pudo completar el inicio de sesión.',error);
+    const err=document.getElementById('login-error');
+    err.style.display='block';
+    err.textContent='No se pudo completar el inicio de sesión. Inténtalo nuevamente.';
+  });
+});
