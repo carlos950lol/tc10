@@ -300,7 +300,10 @@ function resetMatriculaAlumno(){
   ['ci-mat-nivel','ci-mat-seccion','ci-mat-periodo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const gradeSelect=document.getElementById('ci-mat-grado');
   if(gradeSelect)gradeSelect.value='';
-  loadMatriculaCourses();
+  void loadMatriculaCourses().catch(error=>{
+    console.error('No se pudieron cargar los cursos disponibles.',error);
+    mostrarErrorMatricula('No se pudieron cargar los cursos disponibles.');
+  });
   mostrarErrorMatricula('');
   const sugerencias = document.getElementById('ci-mat-alumno-sugerencias');
   if(sugerencias){

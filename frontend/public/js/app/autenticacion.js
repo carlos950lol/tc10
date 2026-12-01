@@ -145,7 +145,7 @@ async function doLogin(){
     return;
   }
   err.style.display='none';
-  Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]).catch(showPortalLoadError);
-  showLoadingScreen(function(){ initPortal(); });
+  void Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]).catch(showPortalLoadError);
+  showLoadingScreen(()=>{ void initPortal().catch(showPortalLoadError); });
 }
 document.getElementById('login-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});

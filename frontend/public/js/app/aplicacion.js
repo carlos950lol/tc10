@@ -29,7 +29,7 @@ async function initPortal(){
     return;
   }
   await loadDataStore();
-  checkApiConnection();
+  void checkApiConnection();
   loadTablerIcons();
   document.getElementById('login-screen').classList.remove('active');
   document.getElementById('portal-screen').classList.add('active');
@@ -414,7 +414,8 @@ function formatTaskDate(value){
 }
 function setupTaskFilters(){
   const grades=[...new Map(academicAssignments.map(item=>[`${item.nivel}:${item.grado}`,item])).values()];
-  const sections=[...new Set(academicAssignments.map(item=>item.seccion))].sort();
+  const sections=[...new Set(academicAssignments.map(item=>item.seccion))]
+    .sort((left,right)=>left.localeCompare(right,'es'));
   document.getElementById('task-grade-filter').innerHTML='<option value="">Todos los grados</option>'+grades.map(item=>{
     const level=item.nivel==='primaria'?'Primaria':'Secundaria';
     const value=`${item.nivel}:${item.grado}`;
@@ -594,7 +595,12 @@ function showPage(id){
     const isStudent=CU.role==='student';
     document.getElementById('matricula-admin-view').style.display=isStudent?'none':'';
     document.getElementById('matricula-student-view').style.display=isStudent?'':'none';
-    if(isStudent)loadStudentEnrollmentOptions();
+    if(isStudent){
+      void loadStudentEnrollmentOptions().catch(error=>{
+        console.error('No se pudieron cargar las opciones de matrícula.',error);
+        setStudentMatriculaMessage(error.message||'No se pudieron cargar las opciones de matrícula.',true);
+      });
+    }
     else renderMatriculaAlumnoOptions();
   }
 }
@@ -642,7 +648,7 @@ function showLogoutScreen(){
         logoImg.style.opacity='0';
         bar.style.width='0%';
         msg.textContent='Iniciando sesion...';
-        doLogout();
+        void doLogout().catch(error=>console.error('No se pudo completar el cierre de sesión.',error));
       },300);
     }
   },15);
