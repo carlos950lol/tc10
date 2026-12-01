@@ -606,7 +606,9 @@ function updateStudentEmailPreview(){
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9]+/g,'.')
-      .replace(/^\.+|\.+$/g,'');
+      .split('.')
+      .filter(Boolean)
+      .join('.');
     emailInput.value=localPart&&localPart.length<=64
       ?`${localPart}@academiadecam.edu.pe`
       :'';

@@ -14,7 +14,7 @@ async function doLogout(){
     console.error('No se pudo cerrar la sesión en el servidor.',error);
   }
   clearCachedDataForCurrentUser();
-  CU=null;allStudents=[];allSectionStudents=[];allGrades=[];allTasks=[];allAttendance=[];allMatriculas=[];allReclamos=[];allRegistros=[];
+  clearPortalState();
   ['login-screen','portal-screen'].forEach((id,i)=>{document.getElementById(id).classList.toggle('active',i===0);});
   document.title='Acceso | Academia Decam';
   document.getElementById('login-email').value='';

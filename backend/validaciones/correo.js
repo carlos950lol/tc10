@@ -8,7 +8,9 @@ function generarCorreoConNombreCompleto(nombre, apellido, dominio) {
     .trim();
   const usuario = nombreCompleto
     .replace(/[^a-z0-9]+/g, '.')
-    .replace(/^\.+|\.+$/g, '');
+    .split('.')
+    .filter(Boolean)
+    .join('.');
   const correo = `${usuario}@${dominio}`;
 
   if (!usuario || usuario.length > 64 || correo.length > MAX_EMAIL_LENGTH) {

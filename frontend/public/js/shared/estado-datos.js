@@ -16,6 +16,11 @@ const DATA_COLLECTIONS={
   allReclamos:{get:()=>allReclamos,set:value=>allReclamos=value},
   allRegistros:{get:()=>allRegistros,set:value=>allRegistros=value}
 };
+function clearPortalState(){
+  CU=null;
+  allStudents=[];allSectionStudents=[];allGrades=[];allTasks=[];allAttendance=[];
+  allMatriculas=[];allReclamos=[];allRegistros=[];
+}
 async function loadDataStore(){
   const storageKey=userDataKey();
   localStorage.removeItem(DATA_KEY);

@@ -69,7 +69,6 @@ function sendCompressed(req, res, status, headers, content, compressible = true)
 function json(res, status, body, headers = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     ...headers
   });
   res.end(JSON.stringify(body));
@@ -195,7 +194,7 @@ async function hashLegacyPasswords() {
 
 async function request(req, res) {
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS'});
+    res.writeHead(204);
     return res.end();
   }
   const url = new URL(req.url, `http://${req.headers.host}`);

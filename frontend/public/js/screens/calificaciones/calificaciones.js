@@ -6,8 +6,8 @@ function getBar(avg){if(!avg)return'bf-poor';if(avg>=18)return'bf-ex';if(avg>=16
 function buildGradesHeader(){
   const isT=CU.role==='teacher';
   document.getElementById('grades-thead').innerHTML=isT
-    ?'<tr><th>#</th><th>Alumno</th><th>Sección</th><th>Examen 1</th><th>Examen 2</th><th>Tareas</th><th>Proyecto</th><th>Promedio</th><th>Estado</th><th></th></tr>'
-    :'<tr><th>Materia</th><th>Periodo</th><th>Evaluación</th><th>Nota</th><th>Fecha</th></tr>';
+    ?'<tr><th scope="col">#</th><th scope="col">Alumno</th><th scope="col">Sección</th><th scope="col">Examen 1</th><th scope="col">Examen 2</th><th scope="col">Tareas</th><th scope="col">Proyecto</th><th scope="col">Promedio</th><th scope="col">Estado</th><th scope="col"></th></tr>'
+    :'<tr><th scope="col">Materia</th><th scope="col">Periodo</th><th scope="col">Evaluación</th><th scope="col">Nota</th><th scope="col">Fecha</th></tr>';
 }
 function filterGrades(q){
   const search=(q||document.getElementById('grades-search').value).toLowerCase();
