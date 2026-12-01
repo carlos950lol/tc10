@@ -506,11 +506,11 @@ async function request(req, res) {
       if (!name || !surname) {
         return json(res, 400, {error: 'Nombres y apellidos son obligatorios.'});
       }
-      if (!/^\d{8}$/.test(dni) || (phone && !/^\d{9}$/.test(phone))) {
-        return json(res, 400, {error: 'Ingresa un DNI de 8 dígitos y, si corresponde, un teléfono de 9 dígitos.'});
-      }
       if (role === 'teacher' && !['primaria', 'secundaria'].includes(teacherLevel)) {
         return json(res, 400, {error: 'Selecciona Primaria o Secundaria para el docente.'});
+      }
+      if (!/^\d{8}$/.test(dni) || (phone && !/^\d{9}$/.test(phone))) {
+        return json(res, 400, {error: 'Ingresa un DNI de 8 dígitos y, si corresponde, un teléfono de 9 dígitos.'});
       }
       const email = generarCorreoPersonal(name, surname);
       if (!email) return json(res, 400, {error: 'No se pudo generar un correo válido con el nombre y apellido proporcionados.'});
@@ -883,6 +883,29 @@ async function request(req, res) {
       if (session.role !== 'teacher') return json(res, 403, {error: 'Solo los docentes pueden registrar calificaciones.'});
       const result = await guardarCalificaciones(pool, session, await body(req));
       return json(res, result.status || 200, result.status ? {error: result.error} : result);
+    }
+    if (url.pathname === '/api/matricula' && req.method === 'GET') {
+      if (session.role !== 'jefe') {
+        return json(res, 403, {error: 'Tu rol no tiene permiso para esta consulta.'});
+      }
+      const requestedLimit = url.searchParams.get('limite');
+      const limit = requestedLimit === null ? 500 : Number(requestedLimit);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+        return json(res, 400, {error: 'El límite debe ser un número entero entre 1 y 1000.'});
+      }
+      const [enrollments] = await pool.query(
+        `SELECT m.*, CONCAT(a.nombre, ' ', a.apellido) AS nombreAlumno,
+                c.nombreCurso, CONCAT(d.nombre, ' ', d.apellido) AS nombreDocente
+         FROM matricula m
+         INNER JOIN alumno a ON a.idAlumno = m.idAlumno
+         INNER JOIN curso c ON c.nrcCurso = m.nrcCurso
+         INNER JOIN asignacion_docente ad ON ad.idAsignacion = m.idAsignacion
+         INNER JOIN docente d ON d.idDocente = ad.idDocente
+         ORDER BY m.idMatricula DESC
+         LIMIT ?`,
+        [limit]
+      );
+      return json(res, 200, enrollments);
     }
     if (url.pathname === '/api/matricula/opciones' && req.method === 'GET') {
       if (session.role !== 'student') return json(res, 403, {error: 'Solo los alumnos pueden consultar sus opciones de matrícula.'});
