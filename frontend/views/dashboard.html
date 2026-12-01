@@ -17,7 +17,7 @@
 body{font-family:var(--font);background:var(--cream);color:var(--navy);min-height:100vh;overflow-x:hidden;font-size:14px;line-height:1.5}
 .screen{display:none;min-height:100vh}
 .screen.active{display:flex;flex-direction:column}
-#login-screen.active{display:grid;grid-template-columns:minmax(220px,1fr) minmax(340px,430px) minmax(300px,1fr);grid-template-areas:"art form credentials";background:var(--navy);align-items:stretch}
+#login-screen.active{display:grid;grid-template-columns:minmax(220px,1fr) minmax(340px,430px);grid-template-areas:"art form";background:var(--navy);align-items:stretch}
 .login-art{grid-area:art;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(24px,5vw,56px);min-width:0;min-height:100vh}
 .login-art-bg{position:absolute;inset:0;background:url("/images/login-campus-v3.jpg") center center/cover no-repeat}
 .login-art-grid{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(10,15,50,.45) 0%,rgba(10,15,50,.6) 100%)}
@@ -25,11 +25,7 @@ body{font-family:var(--font);background:var(--cream);color:var(--navy);min-heigh
 .login-art-quote{font-family:var(--fd);font-size:clamp(20px,2.4vw,28px);font-weight:700;color:#fff;line-height:1.35;margin-bottom:12px;max-width:380px}
 .login-art-sub{font-size:14px;color:rgba(255,255,255,.75);max-width:340px;line-height:1.6}
 .login-form-side{grid-area:form;width:100%;min-width:0;background:var(--white);display:flex;align-items:center;justify-content:center;padding:clamp(32px,5vh,56px) clamp(20px,3vw,40px)}
-.login-art2{grid-area:credentials;position:relative;overflow:hidden;min-width:0;background:var(--navy);display:flex;align-items:center;justify-content:center;padding:clamp(20px,3vw,44px)}
-.login-art2-bg{position:absolute;inset:0;background:url("/images/login-classroom-v2.jpg") center center/cover no-repeat}
-.login-art2-overlay{position:absolute;inset:0;background:linear-gradient(to right,rgba(10,15,50,.3) 0%,rgba(10,15,50,.15) 100%)}
 .login-form-inner{width:100%;max-width:400px}
-.login-credentials-inner{position:relative;z-index:2;width:100%;max-width:380px}
 .login-logo{display:flex;align-items:center;gap:12px;margin-bottom:32px}
 .login-brand{font-family:var(--fd);font-size:19px;font-weight:700;color:var(--navy)}
 .login-brand-sub{font-size:12px;color:var(--muted);margin-top:1px}
@@ -47,14 +43,10 @@ body{font-family:var(--font);background:var(--cream);color:var(--navy);min-heigh
 .login-btn{width:100%;padding:12px;background:var(--accent);color:#fff;border:none;border-radius:var(--r);font-family:var(--font);font-size:14px;font-weight:600;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px}
 .login-btn:hover{background:var(--accent2);transform:translateY(-1px);box-shadow:0 4px 14px rgba(79,70,229,.3)}
 .login-error{background:var(--danger-bg);color:var(--danger-text);border:1px solid #fca5a5;border-left:3px solid var(--danger);border-radius:var(--r);padding:10px 13px;font-size:13px;margin-top:10px;display:none;text-align:center}
-.login-hint{font-size:12px;color:var(--slate);text-align:left;margin-top:0;background:var(--cream);padding:14px 16px;border-radius:10px;line-height:1.8}
-.login-credential-option{width:100%;min-width:0;font:inherit;text-align:left;flex-wrap:wrap}
-.login-credential-option:hover,.login-credential-option:focus-visible{box-shadow:0 2px 8px rgba(0,0,0,.08)}
 @media(max-width:1100px){
-  #login-screen.active{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"art art" "form credentials"}
+  #login-screen.active{grid-template-columns:minmax(0,1fr);grid-template-areas:"art" "form"}
   .login-art{min-height:220px;padding:clamp(24px,5vw,48px)}
   .login-form-side{padding:40px clamp(20px,4vw,36px)}
-  .login-art2{padding:28px clamp(18px,3vw,32px)}
 }
 @media(max-width:960px){
   .login-form-side{width:100%;min-width:0;padding:32px 20px}
@@ -62,16 +54,11 @@ body{font-family:var(--font);background:var(--cream);color:var(--navy);min-heigh
   .role-tabs.four-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:700px){
-  #login-screen.active{grid-template-columns:minmax(0,1fr);grid-template-areas:"art" "form" "credentials"}
+  #login-screen.active{grid-template-columns:minmax(0,1fr);grid-template-areas:"art" "form"}
   .login-art{min-height:180px;padding:24px}
   .login-art-quote{font-size:clamp(20px,6vw,26px)}
   .login-art-sub{font-size:13px}
   .login-form-side{padding:32px clamp(18px,6vw,28px)}
-  .login-art2{min-height:0;padding:24px 16px}
-  .login-credentials-inner{max-width:440px}
-  .login-credential-option>div:first-child{min-width:0;flex:1 1 160px}
-  .login-credential-option>div:first-child>div{min-width:0}
-  .login-credential-option>div:first-child>div>div:last-child{overflow-wrap:anywhere}
 }
 :focus-visible{outline:3px solid #1D4ED8;outline-offset:2px}
 </style>
@@ -124,37 +111,6 @@ body{font-family:var(--font);background:var(--cream);color:var(--navy);min-heigh
       <button class="login-btn" onclick="doLogin()"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> Iniciar sesion</button>
     </div>
   </main>
-  <aside class="login-art2 login-credentials-side" aria-label="Acceso institucional">
-    <div class="login-art2-bg"></div>
-    <div class="login-art2-overlay"></div>
-    <div class="login-credentials-inner">
-      <section class="login-hint" aria-labelledby="login-credentials-title">
-        <div id="login-credentials-title" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#334155;margin-bottom:8px">Credenciales de prueba</div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <button type="button" class="login-credential-option" aria-label="Autocompletar credenciales de maestro de prueba" onclick="fillLogin('prof@acadecam.edu.pe','teacher','decam2024')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;color:#0f172a">
-            <span style="font-size:12px;font-weight:600">Maestro de prueba</span>
-            <span style="font-size:11px;color:#475569">prof@acadecam.edu.pe</span>
-            <code style="font-size:11px;color:#334155">decam2024</code>
-          </button>
-          <button type="button" class="login-credential-option" aria-label="Autocompletar credenciales de alumno de prueba" onclick="fillLogin('alumno@acadecam.edu.pe','student','alumno2024')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;color:#0f172a">
-            <span style="font-size:12px;font-weight:600">Alumno de prueba</span>
-            <span style="font-size:11px;color:#475569">alumno@acadecam.edu.pe</span>
-            <code style="font-size:11px;color:#334155">alumno2024</code>
-          </button>
-          <button type="button" class="login-credential-option" aria-label="Autocompletar credenciales de jefe académico de prueba" onclick="fillLogin('jefe@acadecam.edu.pe','jefe','jefe2024')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;color:#0f172a">
-            <span style="font-size:12px;font-weight:600">Jefe académico de prueba</span>
-            <span style="font-size:11px;color:#475569">jefe@acadecam.edu.pe</span>
-            <code style="font-size:11px;color:#334155">jefe2024</code>
-          </button>
-          <button type="button" class="login-credential-option" aria-label="Autocompletar credenciales de registrador de prueba" onclick="fillLogin('registrador@acadecam.edu.pe','registrador','reg2024')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;color:#0f172a">
-            <span style="font-size:12px;font-weight:600">Registrador de prueba</span>
-            <span style="font-size:11px;color:#475569">registrador@acadecam.edu.pe</span>
-            <code style="font-size:11px;color:#334155">reg2024</code>
-          </button>
-        </div>
-      </section>
-    </div>
-  </aside>
 </div>
 
 <!-- PORTAL -->

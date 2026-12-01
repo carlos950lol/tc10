@@ -1,4 +1,6 @@
 import uuid
+from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -749,3 +751,204 @@ def test_tc022_alumno_persiste_tras_actualizar_y_volver_a_iniciar_sesion(
     WebDriverWait(driver, 10).until(
         EC.text_to_be_present_in_element((By.ID, "registro-list"), names)
     )
+
+
+@pytest.mark.mysql_optional
+def test_axe_accesibilidad_del_acceso(driver, base_url):
+    open_login(driver, base_url)
+    axe_script = Path(__file__).resolve().parents[3] / "node_modules" / "axe-core" / "axe.min.js"
+    driver.execute_script(axe_script.read_text(encoding="utf-8"))
+    results = driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        axe.run(document, {
+          runOnly: {
+            type: 'tag',
+            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
+          }
+        }).then(done).catch(error => done({error: String(error)}));
+        """
+    )
+
+    assert "error" not in results, results.get("error")
+    violations = results["violations"]
+    summary = "\n".join(
+        f"{violation['id']} ({violation['impact']}): {violation['help']} "
+        f"[{', '.join(str(target) for node in violation['nodes'] for target in node['target'])}]"
+        for violation in violations
+    )
+    assert not violations, summary
+
+
+@pytest.mark.mysql
+def test_tc026_flujo_tareas_evaluaciones_y_estados_por_seccion(
+    driver, base_url, mysql_available
+):
+    wait = login_as(driver, base_url, USERS[1])
+    student_data = _authenticated_api_json(driver, "/api/dashboard")["body"]
+    student = student_data["alumnos"][0]
+    student_id = student["idAlumno"]
+    student_assignments = {
+        row["idAsignacion"]
+        for row in student_data["matriculas"]
+        if row["estado"] == "activa"
+    }
+
+    driver.execute_async_script("doLogout().then(arguments[0]);")
+    wait.until(EC.visibility_of_element_located((By.ID, "login-screen")))
+    login_as(driver, base_url, USERS[0])
+    teacher_data = _authenticated_api_json(driver, "/api/dashboard")["body"]
+    enrollment = next(
+        row
+        for row in teacher_data["matriculas"]
+        if row["idAlumno"] == student_id
+        and row["idAsignacion"] in student_assignments
+        and row["estado"] == "activa"
+    )
+    wait.until(
+        lambda browser: any(
+            item["idAsignacion"] == enrollment["idAsignacion"]
+            for item in browser.execute_script("return academicAssignments;")
+        )
+    )
+    assignment = next(
+        item
+        for item in driver.execute_script("return academicAssignments;")
+        if item["idAsignacion"] == enrollment["idAsignacion"]
+    )
+    assignment_value = str(assignment["idAsignacion"])
+    grade_value = f"{assignment['nivel']}:{assignment['grado']}"
+    student_name = f"{student['nombre']} {student['apellido']}"
+    token = uuid.uuid4().hex[:8]
+    task_title = f"Tarea TC26-{token}"
+    exam_title = f"Evaluación TC26-{token}"
+
+    driver.execute_script("showPage('tareas')")
+    wait.until(
+        lambda browser: "active"
+        in browser.find_element(By.ID, "page-tareas").get_attribute("class").split()
+    )
+    Select(driver.find_element(By.ID, "task-grade-filter")).select_by_value(grade_value)
+    Select(driver.find_element(By.ID, "task-section-filter")).select_by_value(
+        assignment["seccion"]
+    )
+
+    def publish(title, kind, due_date):
+        driver.find_element(
+            By.CSS_SELECTOR,
+            "#page-tareas button[onclick=\"openModal('modal-new-task')\"]",
+        ).click()
+        wait.until(EC.visibility_of_element_located((By.ID, "modal-new-task")))
+        driver.find_element(By.ID, "a11y-tareas-titulo").send_keys(title)
+        Select(driver.find_element(By.ID, "a11y-tareas-tipo")).select_by_visible_text(kind)
+        Select(driver.find_element(By.ID, "task-assignment-sel")).select_by_value(
+            assignment_value
+        )
+        driver.execute_script(
+            """
+            const input = document.getElementById('a11y-tareas-fecha-limite');
+            input.value = arguments[0];
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+            """,
+            due_date.isoformat(),
+        )
+        driver.find_element(
+            By.CSS_SELECTOR, "#modal-new-task button[onclick='publishTask()']"
+        ).click()
+        wait.until(
+            lambda browser: title
+            in browser.find_element(By.ID, "tasks-list").text
+        )
+
+    today = date.today()
+    publish(task_title, "Tarea", today + timedelta(days=3))
+    publish(exam_title, "Examen", today - timedelta(days=1))
+
+    other_section = next(
+        item["seccion"]
+        for item in driver.execute_script("return academicAssignments;")
+        if item["nivel"] == assignment["nivel"]
+        and item["grado"] == assignment["grado"]
+        and item["seccion"] != assignment["seccion"]
+    )
+    Select(driver.find_element(By.ID, "task-section-filter")).select_by_value(other_section)
+    assert task_title not in driver.find_element(By.ID, "tasks-list").text
+    Select(driver.find_element(By.ID, "task-section-filter")).select_by_value(
+        assignment["seccion"]
+    )
+    assert task_title in driver.find_element(By.ID, "tasks-list").text
+    assert exam_title in driver.find_element(By.ID, "tasks-list").text
+
+    def teacher_status(title, expected_status):
+        button = next(
+            item
+            for item in driver.find_elements(
+                By.CSS_SELECTOR, "#tasks-list button.task-item-button"
+            )
+            if title in item.get_attribute("aria-label")
+        )
+        button.click()
+        wait.until(
+            lambda browser: student_name
+            in browser.find_element(By.ID, "task-submissions-content").text
+        )
+        student_row = next(
+            row
+            for row in driver.find_elements(
+                By.CSS_SELECTOR, "#task-submissions-content tbody tr"
+            )
+            if student_name in row.text
+        )
+        assert expected_status in student_row.text
+        driver.find_element(
+            By.CSS_SELECTOR, "#modal-task-submissions .modal-close"
+        ).click()
+        wait.until(
+            EC.invisibility_of_element_located((By.ID, "modal-task-submissions"))
+        )
+
+    teacher_status(task_title, "Pendiente")
+    teacher_status(exam_title, "Atrasada")
+
+    driver.execute_async_script("doLogout().then(arguments[0]);")
+    wait.until(EC.visibility_of_element_located((By.ID, "login-screen")))
+    login_as(driver, base_url, USERS[1])
+    driver.execute_script("showPage('tareas')")
+
+    def student_task(title):
+        return wait.until(
+            lambda browser: next(
+                (
+                    item
+                    for item in browser.find_elements(
+                        By.CSS_SELECTOR, "#tasks-list .task-item"
+                    )
+                    if title in item.text
+                ),
+                False,
+            )
+        )
+
+    def student_task_text(browser, title):
+        return browser.execute_script(
+            """
+            const task = Array.from(document.querySelectorAll('#tasks-list .task-item'))
+              .find(item => item.textContent.includes(arguments[0]));
+            return task ? task.innerText : '';
+            """,
+            title,
+        )
+
+    task_item = student_task(task_title)
+    assert "Pendiente" in task_item.text
+    task_item.find_element(By.CSS_SELECTOR, "button").click()
+    wait.until(lambda browser: "Entregada" in student_task_text(browser, task_title))
+    assert "Atrasada" in student_task_text(driver, exam_title)
+
+    driver.execute_async_script("doLogout().then(arguments[0]);")
+    wait.until(EC.visibility_of_element_located((By.ID, "login-screen")))
+    login_as(driver, base_url, USERS[0])
+    driver.execute_script("showPage('tareas')")
+    teacher_status(task_title, "Entregada")
+    teacher_status(exam_title, "Atrasada")

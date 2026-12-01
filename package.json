@@ -10,5 +10,8 @@
   },
   "dependencies": {
     "mysql2": "^3.14.1"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1"
   }
 }

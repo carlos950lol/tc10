@@ -1,8 +1,3 @@
-function fillLogin(email, role, password){
-  document.getElementById('login-email').value = email;
-  document.getElementById('login-pass').value = password;
-  selectRole(role);
-}
 function selectRole(r){setCurrentRole(r);document.getElementById('tab-teacher').classList.toggle('active',r==='teacher');document.getElementById('tab-student').classList.toggle('active',r==='student');document.getElementById('tab-jefe').classList.toggle('active',r==='jefe');document.getElementById('tab-registrador').classList.toggle('active',r==='registrador');document.getElementById('login-error').style.display='none';}
 
 const portalScriptSources=[
@@ -145,8 +140,8 @@ async function doLogin(){
     return;
   }
   err.style.display='none';
-  void Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]).catch(showPortalLoadError);
-  showLoadingScreen(()=>{ void initPortal().catch(showPortalLoadError); });
+  const portalReady=Promise.all([loadPortalMarkup(),loadPortalScripts(),loadPortalStyles()]);
+  showLoadingScreen(()=>{ void portalReady.then(()=>initPortal()).catch(showPortalLoadError); });
 }
 document.getElementById('login-pass').addEventListener('keydown',event=>{
   if(event.key!=='Enter')return;

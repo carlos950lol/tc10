@@ -2,6 +2,19 @@
 
 Aplicacion web, API local y pruebas automatizadas con Selenium.
 
+## Credenciales de prueba
+
+Estas cuentas sirven para acceder al entorno de demostracion:
+
+| Rol | Correo | Contraseña |
+|---|---|---|
+| Maestro demo | `prof@acadecam.edu.pe` | `decam2024` |
+| Alumno demo | `alumno@acadecam.edu.pe` | `alumno2024` |
+| Jefe académico demo | `jefe@acadecam.edu.pe` | `jefe2024` |
+| Registrador demo | `registrador@acadecam.edu.pe` | `reg2024` |
+
+Las cuentas de prueba adicionales precargadas usan la clave genérica `Prueba2026` y deben cambiarla en su primer inicio de sesión. Las altas nuevas reciben una clave temporal aleatoria, que se muestra una sola vez; no usan la clave genérica. No uses estas credenciales en un entorno real.
+
 ## Preparacion
 
 1. Instala Node.js, Python, MySQL y Chrome o Edge.
@@ -38,9 +51,9 @@ $env:SELENIUM_BROWSER = "edge"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Los casos `mysql` verifican persistencia y requieren la base de datos con los datos de demostracion. Los casos `local` comprueban comportamiento del navegador y no afirman persistencia en MySQL, pero los flujos autenticados tambien necesitan la base porque el inicio de sesion valida las cuentas contra ella. `test_tc017_consulta_api_requiere_sesion` es la unica prueba marcada `mysql_optional`. Las capturas generadas durante las pruebas se guardan localmente y no se incluyen en el repositorio.
+Los casos `mysql` verifican persistencia y requieren la base de datos con los datos de demostracion. Los casos `local` comprueban comportamiento del navegador y no afirman persistencia en MySQL, pero los flujos autenticados tambien necesitan la base porque el inicio de sesion valida las cuentas contra ella. `test_tc017_consulta_api_requiere_sesion` y `test_axe_accesibilidad_del_acceso` son las pruebas marcadas `mysql_optional`. Las capturas generadas durante las pruebas se guardan localmente y no se incluyen en el repositorio.
 
-Estas son pruebas de navegador con Selenium, no pruebas unitarias. Cada caso crea y cierra su propia instancia del navegador; durante la limpieza se borran cookies y almacenamiento local.
+Estas son pruebas de navegador con Selenium, no pruebas unitarias. La suite incluye una auditoria Axe de la pantalla de acceso (WCAG 2.0/2.1 A/AA) y el TC026, un flujo integrado de tareas y evaluaciones que verifica estados de entrega, filtros de grado/seccion y el detalle docente. Cada caso crea y cierra su propia instancia del navegador; durante la limpieza se borran cookies y almacenamiento local.
 
 GitHub Actions ejecuta `npm test` y los casos Selenium en Chrome headless al hacer push o abrir un pull request hacia `main`. El workflow crea una instancia desechable de MySQL 8, carga `sistema_academico.sql` y verifica la conexión antes de ejecutar Selenium; si MySQL no esta disponible, las pruebas autenticadas se omiten con el motivo indicado por `/api/salud`. El reporte JUnit, las capturas y los logs se descargan desde **Actions > ejecucion > Artifacts > evidencias-selenium**.
 
