@@ -1,4 +1,4 @@
-function calcAvg(s){const v=[s.e1,s.e2,s.tarea,s.proyecto].filter(x=>x!==null&&x!==undefined&&x!=='');if(!v.length)return null;return Math.round(v.reduce((a,b)=>a+parseFloat(b),0)/v.length);}
+function calcAvg(s){const v=[s.e1,s.e2,s.tarea,s.proyecto].filter(x=>x!==null&&x!==undefined&&x!=='');if(!v.length)return null;return Math.round(v.reduce((a,b)=>a+Number.parseFloat(b),0)/v.length);}
 function getStatus(avg){if(avg===null)return'Sin datos';if(avg>=18)return'Excelente';if(avg>=16)return'Bien';if(avg>=12)return'Aprobado';return'Desaprobado';}
 function getBadge(avg){if(avg===null)return'b-gray';if(avg>=18)return'b-success';if(avg>=16)return'b-info';if(avg>=12)return'b-warning';return'b-danger';}
 function getBar(avg){if(!avg)return'bf-poor';if(avg>=18)return'bf-ex';if(avg>=16)return'bf-good';if(avg>=12)return'bf-avg';return'bf-poor';}
@@ -40,7 +40,7 @@ function renderGrades(data){
     }).join('');
   }
 }
-function updGrade(id,f,v){const s=allGrades.find(x=>x.id===id);if(s)s[f]=v===''?null:parseFloat(v);}
+function updGrade(id,f,v){const s=allGrades.find(x=>x.id===id);if(s)s[f]=v===''?null:Number.parseFloat(v);}
 function saveGrades(e){const btn=e.currentTarget;btn.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Guardado';btn.style.background='var(--success)';setTimeout(()=>{btn.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Guardar';btn.style.background='';},2000);}
 function exportGrades(){if(!allGrades.length){alert('Sin calificaciones para exportar.');return;}const rows=[['Nombre','Sección','E1','E2','Tareas','Proyecto','Promedio','Estado']];allGrades.forEach(s=>{const avg=calcAvg(s);rows.push([s.name,s.section,s.e1??'',s.e2??'',s.tarea??'',s.proyecto??'',avg?avg.toFixed(1):'',getStatus(avg)]);});const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(rows.map(r=>r.join(',')).join('\n'));a.download='calificaciones.csv';a.click();}
 
@@ -50,10 +50,10 @@ function exportGrades(){if(!allGrades.length){alert('Sin calificaciones para exp
 let gradeStudentId = 1;
 
 function previewAvg(){
-  const e1=parseFloat(document.getElementById('ag-e1').value)||null;
-  const e2=parseFloat(document.getElementById('ag-e2').value)||null;
-  const t=parseFloat(document.getElementById('ag-tarea').value)||null;
-  const p=parseFloat(document.getElementById('ag-proyecto').value)||null;
+  const e1=Number.parseFloat(document.getElementById('ag-e1').value)||null;
+  const e2=Number.parseFloat(document.getElementById('ag-e2').value)||null;
+  const t=Number.parseFloat(document.getElementById('ag-tarea').value)||null;
+  const p=Number.parseFloat(document.getElementById('ag-proyecto').value)||null;
   const vals=[e1,e2,t,p].filter(x=>x!==null);
   const preview=document.getElementById('ag-preview');
   const avgEl=document.getElementById('ag-avg-val');
@@ -75,10 +75,10 @@ function saveGradeStudent(){
   if(!sectionCode){document.getElementById('ag-section').focus();document.getElementById('ag-section').style.borderColor='var(--danger)';return;}
   document.getElementById('ag-name').style.borderColor='';
   document.getElementById('ag-section').style.borderColor='';
-  const e1=document.getElementById('ag-e1').value!==''?parseFloat(document.getElementById('ag-e1').value):null;
-  const e2=document.getElementById('ag-e2').value!==''?parseFloat(document.getElementById('ag-e2').value):null;
-  const tarea=document.getElementById('ag-tarea').value!==''?parseFloat(document.getElementById('ag-tarea').value):null;
-  const proyecto=document.getElementById('ag-proyecto').value!==''?parseFloat(document.getElementById('ag-proyecto').value):null;
+  const e1=document.getElementById('ag-e1').value!==''?Number.parseFloat(document.getElementById('ag-e1').value):null;
+  const e2=document.getElementById('ag-e2').value!==''?Number.parseFloat(document.getElementById('ag-e2').value):null;
+  const tarea=document.getElementById('ag-tarea').value!==''?Number.parseFloat(document.getElementById('ag-tarea').value):null;
+  const proyecto=document.getElementById('ag-proyecto').value!==''?Number.parseFloat(document.getElementById('ag-proyecto').value):null;
   const initials=name.split(' ').map(w=>w[0]&&w[0].toUpperCase()||'').join('').slice(0,2)||'XX';
   const [nivel,grado,seccion]=sectionCode.split(':');
   allGrades.push({
@@ -153,10 +153,10 @@ async function saveEditGrade(){
   const e2v = document.getElementById('eg-e2').value;
   const tv  = document.getElementById('eg-tarea').value;
   const pv  = document.getElementById('eg-proyecto').value;
-  s.e1      = e1v !== '' ? parseFloat(e1v) : null;
-  s.e2      = e2v !== '' ? parseFloat(e2v) : null;
-  s.tarea   = tv  !== '' ? parseFloat(tv)  : null;
-  s.proyecto= pv  !== '' ? parseFloat(pv)  : null;
+  s.e1      = e1v !== '' ? Number.parseFloat(e1v) : null;
+  s.e2      = e2v !== '' ? Number.parseFloat(e2v) : null;
+  s.tarea   = tv  !== '' ? Number.parseFloat(tv)  : null;
+  s.proyecto= pv  !== '' ? Number.parseFloat(pv)  : null;
   if(await guardarNotasProfesor()){
     closeModal('modal-edit-grade');
     showToast('Notas de ' + s.name + ' actualizadas correctamente');
