@@ -80,7 +80,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           npm ci --ignore-scripts
-          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install --only-binary=:all: selenium==4.54.0 pytest==9.2.0
 
       - name: Ejecutar pruebas unitarias del backend
         run: npm test
